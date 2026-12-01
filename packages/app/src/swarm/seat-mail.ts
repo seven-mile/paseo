@@ -3,7 +3,7 @@ import type { ComposerAttachment } from "@/attachments/types";
 import { splitComposerAttachmentsForSubmit } from "@/composer/attachments/submit";
 import { useFetchQuery } from "@/data/query";
 import type { InstalledPlugin } from "@/plugins/types";
-import { encodeImages } from "@/utils/encode-images";
+import { encodeAttachmentsForSend } from "@/attachments/service";
 import { i18n } from "@/i18n/i18next";
 import {
   readSwarmRoster,
@@ -103,7 +103,8 @@ export async function sendSeatMail(
   attachments: ComposerAttachment[] = [],
 ): Promise<void> {
   const wire = splitComposerAttachmentsForSubmit(attachments);
-  const images = wire.images.length > 0 ? ((await encodeImages(wire.images)) ?? []) : [];
+  const images =
+    wire.images.length > 0 ? ((await encodeAttachmentsForSend(wire.images)) ?? []) : [];
   const result = receiptSchema.parse(
     await plugin.invoke("swarm.message.send", {
       ...(seat.swarmId ? { swarmId: seat.swarmId } : {}),

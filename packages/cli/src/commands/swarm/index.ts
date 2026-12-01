@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import { Command } from "commander";
 import type { CommandOptions, ListResult, OutputSchema, SingleResult } from "../../output/index.js";
-import { renderTable, withOutput } from "../../output/index.js";
+import { renderTable } from "../../output/table.js";
+import { withOutput } from "../../output/with-output.js";
 
 import { connectToDaemon } from "../../utils/client.js";
 import { addJsonAndDaemonHostOptions } from "../../utils/command-options.js";

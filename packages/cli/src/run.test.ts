@@ -10,7 +10,7 @@ import * as serverProcess from "@getpaseo/server/process";
 import { runOpenCommand } from "./commands/agent/open.js";
 import { openDesktopWithAgent } from "./commands/open.js";
 import { resolveServerRunnerFromDir } from "./commands/daemon/local-daemon.js";
-import { createCli } from "./cli";
+import { createCliForArgv } from "./cli";
 import { createCliParseArgv, runCli } from "./run";
 
 const runModuleUrl = new URL("./run.ts", import.meta.url).href;
@@ -121,7 +121,7 @@ describe("runCli", () => {
   );
 
   it("lets plugin update own --version while preserving global output options", async () => {
-    const cli = createCli()
+    const cli = (await createCliForArgv(["plugin", "update"]))
       .exitOverride()
       .configureOutput({ writeOut: () => {} });
     const update = cli.commands

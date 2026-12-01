@@ -148,6 +148,7 @@ describe("desktop packaging", () => {
       platformSpecificBuildOptions: config.linux,
       executableName: config.linux.executableName,
       fileAssociations: [],
+      info: { metadata },
     };
     const helper = new LinuxTargetHelper(packager);
     const entry = await helper.computeDesktopEntry(config.linux);

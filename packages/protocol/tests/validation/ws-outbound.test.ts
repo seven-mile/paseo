@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import type { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { WSOutboundMessageSchema } from "../../src/messages.js";
+import { PluginRpcInvokeResponseSchema, WSOutboundMessageSchema } from "../../src/messages.js";
 import { validateWSOutboundMessage } from "../../src/validation/ws-outbound.js";
 
 interface GeneratedSchema {
@@ -198,6 +198,7 @@ const SourceSchema = z.object({
     expect(validateWSOutboundMessage(envelope)).toEqual({
       success: true,
       data: envelope,
+      skipped: [],
     });
   });
 
@@ -257,6 +258,71 @@ const SourceSchema = z.object({
     expect(validateWSOutboundMessage(envelope)).toEqual({
       success: true,
       data: envelope,
+      skipped: [],
+    });
+  });
+
+  it("preserves turn metrics on a completed turn and on its timeline row", () => {
+    const metrics = [
+      { label: "Model", value: "gpt-5.5" },
+      { label: "Cache", value: "82%", tone: "ok" },
+    ];
+    const completed = {
+      type: "session",
+      message: {
+        type: "agent_stream",
+        payload: {
+          agentId: "agent-1",
+          event: { type: "turn_completed", provider: "codex", turnId: "turn-1", metrics },
+          timestamp: "2026-11-22T00:00:00.000Z",
+        },
+      },
+    };
+    const timeline = {
+      type: "session",
+      message: {
+        type: "fetch_agent_timeline_response",
+        payload: {
+          requestId: "timeline",
+          agentId: "agent-1",
+          agent: null,
+          direction: "tail",
+          projection: "projected",
+          epoch: "epoch-1",
+          reset: false,
+          staleCursor: false,
+          gap: false,
+          window: { minSeq: 1, maxSeq: 1, nextSeq: 2 },
+          startCursor: null,
+          endCursor: null,
+          hasOlder: false,
+          hasNewer: false,
+          entries: [
+            {
+              provider: "codex",
+              item: { type: "assistant_message", text: "Done" },
+              timestamp: "2026-11-22T00:00:00.000Z",
+              seqStart: 1,
+              seqEnd: 1,
+              sourceSeqRanges: [{ startSeq: 1, endSeq: 1 }],
+              collapsed: [],
+              turnMetrics: metrics,
+            },
+          ],
+          error: null,
+        },
+      },
+    };
+
+    expect(validateWSOutboundMessage(completed)).toEqual({
+      success: true,
+      data: completed,
+      skipped: [],
+    });
+    expect(validateWSOutboundMessage(timeline)).toEqual({
+      success: true,
+      data: timeline,
+      skipped: [],
     });
   });
 
@@ -395,9 +461,14 @@ const SourceSchema = z.object({
     const expected = WSOutboundMessageSchema.safeParse(envelope);
 
     expect(expected.success).toBe(true);
-    expect(result).toEqual(expected);
+    expect(result).toEqual({ ...expected, skipped: [] });
     expect(result.success && result.data).toMatchObject({
       message: { payload: { agent: { capabilities: { supportsRewindConversation: false } } } },
     });
   });
+});
+
+it("accepts omitted RPC output so the receiving client can apply schema defaults", () => {
+  const message = { type: "plugin.rpc.invoke.response", payload: { requestId: "default-output" } };
+  expect(PluginRpcInvokeResponseSchema.safeParse(message).success).toBe(true);
 });

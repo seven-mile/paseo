@@ -161,6 +161,10 @@ function SeatConversationContent({
   );
   const shownAgentId = viewedPast?.paseoAgentId ?? currentAgentId;
   const shownOccupant = occupants.find((occupant) => occupant.paseoAgentId === shownAgentId);
+  const shownTarget = useMemo(
+    () => (shownAgentId ? { kind: "agent" as const, agentId: shownAgentId } : null),
+    [shownAgentId],
+  );
   useSeatAgentTimeline(plugin.serverId, workspaceId ? shownAgentId : null, active);
   const handover = useMemo(() => latestHandover(seat), [seat]);
   const mail = useUndeliveredSeatMail(plugin, seat, active);
@@ -252,14 +256,14 @@ function SeatConversationContent({
         workspaceId={resultsWorkspaceId}
         deliveries={deliveries}
       />
-      {shownAgentId && workspaceId ? (
+      {shownAgentId && shownTarget && workspaceId ? (
         <AgentChatRouteProvider value={route}>
           <RetainedChatContent>
             <AgentPanelContent
               key={shownAgentId}
               serverId={plugin.serverId}
               workspaceId={workspaceId}
-              agentId={shownAgentId}
+              target={shownTarget}
               isPaneFocused={isPaneFocused}
               onOpenWorkspaceFile={onOpenWorkspaceFile}
             />

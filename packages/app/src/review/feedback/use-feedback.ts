@@ -103,7 +103,6 @@ export function useReviewFeedback(input: {
           agentId: target.agentId,
           text: i18n.t("review.feedback.prompt"),
           attachments: [attachment],
-          encodeImages: async () => [],
           submission: createMessageSubmissionWriter(serverId),
           activeTurnBehavior,
           activeTurnId:

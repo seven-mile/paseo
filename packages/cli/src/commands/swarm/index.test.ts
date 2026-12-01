@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createOutputOptions, render } from "../../output/index.js";
+import { createOutputOptions } from "../../output/index.js";
+import { render } from "../../output/render.js";
 import {
   directoryScope,
   planLines,

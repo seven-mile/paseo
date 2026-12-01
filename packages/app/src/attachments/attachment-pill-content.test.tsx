@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { i18n } from "@/i18n/i18next";
-import { getAgentAttachmentPillContent } from "./attachment-pill-content";
+import {
+  countLocalMessageAttachments,
+  getAgentAttachmentPillContent,
+} from "./attachment-pill-content";
 
 describe("agent attachment pill content", () => {
   it("presents external resources with their provider identity", () => {
@@ -25,5 +28,25 @@ describe("agent attachment pill content", () => {
 
     expect(content.title).toBe("Plugin attachments");
     expect(content.subtitle).toBe("Linear issue ENG-123");
+  });
+});
+
+describe("local message attachments", () => {
+  it("counts an inline image, which the daemon summaries also list", () => {
+    expect(
+      countLocalMessageAttachments({
+        images: [{ storageType: "web-indexeddb" }],
+        attachments: [],
+      }),
+    ).toBe(1);
+  });
+
+  it("leaves out an uploaded image, which the daemon summaries already omit", () => {
+    expect(
+      countLocalMessageAttachments({
+        images: [{ storageType: "daemon-upload" }],
+        attachments: [],
+      }),
+    ).toBe(0);
   });
 });

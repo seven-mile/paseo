@@ -1,6 +1,7 @@
+import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
 import { useMemo, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -14,30 +15,52 @@ export function SidebarSectionHeader({
   collapsed,
   onToggle,
   testID,
+  titleContent,
   children,
 }: {
   title: string;
   collapsed?: boolean;
   onToggle?: () => void;
   testID?: string;
+  /** Swarm fork: a control drawn in place of the title text, such as the sidebar mode switch. */
+  titleContent?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <View style={styles.header}>
-      {onToggle ? (
-        <CollapsibleTitle
-          title={title}
-          collapsed={collapsed ?? false}
-          onToggle={onToggle}
-          testID={testID}
-        />
-      ) : (
-        <Text style={styles.title} testID={testID}>
-          {title}
-        </Text>
+      {titleContent ?? (
+        <SectionTitle title={title} collapsed={collapsed} onToggle={onToggle} testID={testID} />
       )}
       {children ? <View style={styles.actions}>{children}</View> : null}
     </View>
+  );
+}
+
+function SectionTitle({
+  title,
+  collapsed,
+  onToggle,
+  testID,
+}: {
+  title: string;
+  collapsed?: boolean;
+  onToggle?: () => void;
+  testID?: string;
+}) {
+  if (onToggle) {
+    return (
+      <CollapsibleTitle
+        title={title}
+        collapsed={collapsed ?? false}
+        onToggle={onToggle}
+        testID={testID}
+      />
+    );
+  }
+  return (
+    <Text style={styles.title} testID={testID}>
+      {title}
+    </Text>
   );
 }
 

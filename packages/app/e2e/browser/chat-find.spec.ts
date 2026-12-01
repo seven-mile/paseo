@@ -1177,9 +1177,7 @@ envelopeTest.describe("Metro framed UserMessage component contract", () => {
         await expect(header).toHaveAttribute("aria-expanded", "true");
         await expect(originalToggle).toHaveAttribute("aria-expanded", "false");
         await page.mouse.move(1000, 650);
-        // The existing badge detail Pressable is the next tab stop before its disclosure.
-        await page.keyboard.press("Tab");
-        await expect(body.locator("..")).toBeFocused();
+        // The badge details are a plain view, so the disclosure is the next tab stop.
         await page.keyboard.press("Tab");
         await expect(originalToggle).toBeFocused();
         await expect
@@ -1270,8 +1268,9 @@ envelopeTest.describe("Metro framed UserMessage component contract", () => {
         await expect(originalToggle).toHaveCount(0);
         await expect(raw).toHaveCount(0);
         await expect.poll(() => readRanges(page, "find body")).toEqual([]);
-        const collapsedCorners = await header.evaluate((element) => {
-          const css = getComputedStyle(element);
+        // The header row owns the frame; the disclosure button inside it has no corners.
+        const collapsedCorners = await badge.evaluate((element) => {
+          const css = getComputedStyle(element.firstElementChild ?? element);
           return { left: css.borderBottomLeftRadius, right: css.borderBottomRightRadius };
         });
         expect(collapsedCorners).toEqual({

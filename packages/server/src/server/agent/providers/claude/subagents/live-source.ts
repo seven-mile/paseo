@@ -49,9 +49,9 @@ interface TaskStartedMessage {
 }
 
 /** Task-tool subagents. Backgrounded shell commands announce as `local_bash`. */
-const CLAUDE_SUBAGENT_TASK_TYPE = "local_agent";
+export const CLAUDE_SUBAGENT_TASK_TYPE = "local_agent";
 /** Workflow executions use the same announced task lifecycle as Task-tool subagents. */
-const CLAUDE_WORKFLOW_TASK_TYPE = "local_workflow";
+export const CLAUDE_WORKFLOW_TASK_TYPE = "local_workflow";
 
 /**
  * Not every announced task belongs in the subagents track. Verified on the wire:
@@ -317,6 +317,13 @@ export class ClaudeTaskProtocolSource {
       observations.push({ kind: "status", id, status: "canceled" });
     }
     return observations;
+  }
+
+  hasRunningTasks(): boolean {
+    for (const id of this.declaredIds) {
+      if (this.lastStatusById.get(id) === "running") return true;
+    }
+    return false;
   }
 
   /** A lost Claude process terminates every task it owned, including backgrounded workflows. */

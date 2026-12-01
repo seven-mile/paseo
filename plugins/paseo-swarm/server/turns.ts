@@ -2,6 +2,7 @@ import type { PluginLifecycleEvents } from "@getpaseo/plugin/server";
 import type { TurnOutcome } from "./prompts";
 
 type TurnEnded = PluginLifecycleEvents["agent.turn_ended"];
+type TurnItems = NonNullable<TurnEnded["turnTimeline"]>;
 
 export interface TurnSummary {
   outcome: TurnOutcome;
@@ -11,7 +12,7 @@ export interface TurnSummary {
 }
 
 // The final run of assistant text, which is what the turn ended on.
-function finalReport(timeline: TurnEnded["timeline"]): string | null {
+function finalReport(timeline: TurnItems): string | null {
   for (let index = timeline.length - 1; index >= 0; index -= 1) {
     if (timeline[index]?.type !== "assistant_message") continue;
     const parts: string[] = [];
@@ -28,7 +29,7 @@ function finalReport(timeline: TurnEnded["timeline"]): string | null {
   return null;
 }
 
-function filesChanged(timeline: TurnEnded["timeline"]): number {
+function filesChanged(timeline: TurnItems): number {
   const paths = new Set<string>();
   for (const item of timeline) {
     if (item.type !== "tool_call" || item.status !== "completed") continue;

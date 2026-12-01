@@ -63,6 +63,7 @@ function Gallery() {
             {rows.map(({ example, dataSet }) => (
               <View key={example.kind} dataSet={dataSet}>
                 <UserMessage
+                  itemId={`visual-${example.kind}`}
                   messageId={`visual-${example.kind}`}
                   message={example.original}
                   timestamp={1700000000000}
@@ -72,6 +73,7 @@ function Gallery() {
             ))}
             <View dataSet={fallbackDataSet}>
               <UserMessage
+                itemId="visual-fallback"
                 messageId="visual-fallback"
                 message={
                   "<paseo-swarm-unknown>\nUnrecognized tags stay visible as ordinary text.\n</paseo-swarm-unknown>"

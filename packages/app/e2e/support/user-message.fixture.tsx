@@ -70,6 +70,7 @@ function UserMessageFixture() {
         <ToastApiProvider api={toast}>
           <View style={frameStyle} dataSet={rowDataSet}>
             <UserMessage
+              itemId={messageId}
               messageId={messageId}
               message={original}
               attachments={attachments}

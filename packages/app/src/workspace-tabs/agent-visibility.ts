@@ -14,17 +14,6 @@ export interface WorkspaceAgentVisibility {
   foreignAgentIds: Set<string>;
 }
 
-function isRootAgentOfSession(
-  agent: Agent,
-  sessionAgents: Map<string, Agent> | undefined,
-  agentDetails: Map<string, Agent> | undefined,
-): boolean {
-  const parentAgent = agent.parentAgentId
-    ? (sessionAgents?.get(agent.parentAgentId) ?? agentDetails?.get(agent.parentAgentId))
-    : undefined;
-  return isWorkspaceRootAgent(agent, parentAgent);
-}
-
 export function deriveWorkspaceAgentVisibility(input: {
   sessionAgents: Map<string, Agent> | undefined;
   agentDetails?: Map<string, Agent> | undefined;
@@ -54,8 +43,9 @@ export function deriveWorkspaceAgentVisibility(input: {
       continue;
     }
     if (!agent.archivedAt) {
+      // A background agent stays active so a tab opened by id isn't pruned, but never auto-opens.
       activeAgentIds.add(agent.id);
-      if (isRootAgentOfSession(agent, sessionAgents, agentDetails)) {
+      if (shouldAutoOpenAgent({ agent, sessionAgents, agentDetails })) {
         autoOpenAgentIds.add(agent.id);
         const seatId = seatIdOfAgent(agent);
         if (seatId) autoOpenTargetByAgentId.set(agent.id, { kind: "swarm_seat", seatId });
@@ -72,6 +62,21 @@ export function deriveWorkspaceAgentVisibility(input: {
     }
   }
   return { activeAgentIds, autoOpenAgentIds, autoOpenTargetByAgentId, foreignAgentIds };
+}
+
+function shouldAutoOpenAgent(input: {
+  agent: Agent;
+  sessionAgents: Map<string, Agent> | undefined;
+  agentDetails: Map<string, Agent> | undefined;
+}): boolean {
+  const { agent, sessionAgents, agentDetails } = input;
+  if (agent.background) {
+    return false;
+  }
+  const parentAgent = agent.parentAgentId
+    ? (sessionAgents?.get(agent.parentAgentId) ?? agentDetails?.get(agent.parentAgentId))
+    : undefined;
+  return isWorkspaceRootAgent(agent, parentAgent);
 }
 
 interface AgentMapsSnapshot {

@@ -29,6 +29,7 @@ import { AgentStatusDot } from "@/components/agent-status-dot";
 import { StatusRing } from "@/components/status-ring";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { usePluginInstallations } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
@@ -394,7 +395,7 @@ function PlannerRow({
           projectViewKey={`swarm:${planner.id}`}
           backdrop={getSidebarRowBackdrop({
             isHovered: hovered || focused,
-            isPressed: pressed,
+            isHighlighted: pressed,
             isDragging,
             selected,
           })}
@@ -1005,18 +1006,57 @@ function RetryButton({ onRetry, children }: { onRetry: () => void; children: Rea
   );
 }
 
+/** The Classical/Swarm switch, drawn in place of the sidebar section title. */
+export function SwarmSidebarModePicker() {
+  const { t } = useTranslation();
+  const { mode, setMode } = useSwarmSidebar();
+  return (
+    <SegmentedControl
+      options={modes.map((option) => ({
+        value: option.value,
+        testID: option.testID,
+        label: t(option.value === "classical" ? "swarm.sidebar.classical" : "swarm.sidebar.swarm"),
+      }))}
+      value={mode}
+      onValueChange={setMode}
+      size="sm"
+      testID="swarm-sidebar-mode"
+    />
+  );
+}
+
+// Stable element so header props keep identity across renders.
+const swarmModePickerElement = <SwarmSidebarModePicker />;
+
+// One fixed header row carries the Classical/Swarm switch in both modes, in place of the
+// Workspaces title, so the switch never moves and costs no height of its own. Classical mode
+// adds the workspace list's header actions to the same row.
 export function SwarmSidebar({
   children,
   parentGestureRef,
   dragGestureHostActive,
-}: SwarmSidebarGestureProps & { children: ReactNode }) {
+  classicalHeaderActions,
+}: SwarmSidebarGestureProps & { children: ReactNode; classicalHeaderActions?: ReactNode }) {
   const { t } = useTranslation();
-  const { mode, setMode } = useSwarmSidebar();
+  const mode = useSwarmSidebar((state) => state.mode);
   const installations = usePluginInstallations("paseo-swarm");
   const nativeScrollGestureProps = useMemo(
     () => (parentGestureRef ? ({ simultaneousHandlers: parentGestureRef } as object) : undefined),
     [parentGestureRef],
   );
+  const header = (
+    <SidebarSectionHeader title={t("swarm.sidebar.swarm")} titleContent={swarmModePickerElement}>
+      {mode === "classical" ? classicalHeaderActions : null}
+    </SidebarSectionHeader>
+  );
+  if (mode === "classical") {
+    return (
+      <View style={styles.container}>
+        {header}
+        {children}
+      </View>
+    );
+  }
   const rosterContent = (
     <>
       {installations.map((plugin) => (
@@ -1054,22 +1094,8 @@ export function SwarmSidebar({
   );
   return (
     <View style={styles.container}>
-      <View style={styles.picker}>
-        <SegmentedControl
-          options={modes.map((option) => ({
-            value: option.value,
-            testID: option.testID,
-            label: t(
-              option.value === "classical" ? "swarm.sidebar.classical" : "swarm.sidebar.swarm",
-            ),
-          }))}
-          value={mode}
-          onValueChange={setMode}
-          size="sm"
-          testID="swarm-sidebar-mode"
-        />
-      </View>
-      {mode === "classical" ? children : swarmList}
+      {header}
+      {swarmList}
     </View>
   );
 }
@@ -1084,7 +1110,6 @@ const styles = StyleSheet.create((theme, runtime) => ({
     paddingTop: 2,
     paddingBottom: theme.spacing[4],
   },
-  picker: { padding: theme.spacing[2] },
   sectionHeader: {
     minHeight: 36,
     paddingHorizontal: theme.spacing[2],

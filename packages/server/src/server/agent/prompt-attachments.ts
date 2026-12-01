@@ -1,8 +1,19 @@
 import { getForgeDefinitionOrNeutral } from "@getpaseo/protocol/forge-manifest";
-import type { AgentAttachment, UserMessageAttachmentSummary } from "@getpaseo/protocol/messages";
+import type {
+  AgentAttachment,
+  UploadedFileAttachment,
+  UploadedImage,
+  UserMessageAttachmentSummary,
+} from "@getpaseo/protocol/messages";
+import { readUploadedImageFile } from "../file-upload/index.js";
 import type { AgentPromptContentBlock, AgentPromptInput } from "./agent-sdk-types.js";
 
 const REVIEW_LINE_MARKERS = { add: "+", remove: "-", context: " " } as const;
+
+export interface ResolvedAgentPrompt {
+  prompt: AgentPromptInput;
+  uploadedImages: UploadedImage[];
+}
 
 export function buildAgentPrompt(
   text: string,
@@ -31,10 +42,71 @@ export function buildAgentPrompt(
     blocks.push({ type: "text", text: normalized });
   }
   for (const image of images ?? []) {
-    blocks.push({ type: "image", data: image.data, mimeType: image.mimeType });
+    blocks.push({
+      type: "image",
+      data: image.data,
+      mimeType: image.mimeType,
+    });
   }
   blocks.push(...otherAttachments);
   return blocks;
+}
+
+function isUploadedImageAttachment(
+  attachment: AgentAttachment,
+): attachment is UploadedFileAttachment & { role: "image" } {
+  return attachment.type === "uploaded_file" && attachment.role === "image";
+}
+
+export async function resolveAgentPrompt(input: {
+  paseoHome?: string;
+  text: string;
+  images?: Array<{ data: string; mimeType: string }>;
+  attachments?: AgentAttachment[];
+}): Promise<ResolvedAgentPrompt> {
+  const resolvedImages: Array<{ data: string; mimeType: string }> = [...(input.images ?? [])];
+  const uploadedImages: UploadedImage[] = [];
+  const uploadedImageAttachments: Array<UploadedFileAttachment & { role: "image" }> = [];
+  const remainingAttachments: AgentAttachment[] = [];
+  for (const attachment of input.attachments ?? []) {
+    if (isUploadedImageAttachment(attachment)) {
+      uploadedImageAttachments.push(attachment);
+    } else {
+      remainingAttachments.push(attachment);
+    }
+  }
+
+  if (uploadedImageAttachments.length > 0) {
+    if (!input.paseoHome) {
+      throw new Error("paseoHome is required to resolve uploaded image attachments.");
+    }
+    for (const attachment of uploadedImageAttachments) {
+      const uploadedImage: UploadedImage = {
+        id: attachment.id,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        size: attachment.size,
+        path: attachment.path,
+      };
+      const file = await readUploadedImageFile({
+        paseoHome: input.paseoHome,
+        uploadedImage,
+      });
+      resolvedImages.push({
+        data: file.bytes.toString("base64"),
+        mimeType: attachment.mimeType,
+      });
+      uploadedImages.push({
+        ...uploadedImage,
+        size: file.size,
+        path: file.resolvedPath,
+      });
+    }
+  }
+  return {
+    prompt: buildAgentPrompt(input.text, resolvedImages, remainingAttachments),
+    uploadedImages,
+  };
 }
 
 function summarizeAttachment(attachment: AgentAttachment): UserMessageAttachmentSummary {
@@ -85,13 +157,23 @@ function summarizeAttachment(attachment: AgentAttachment): UserMessageAttachment
 // What a prompt carried besides its text, for its timeline row: names and sizes, never bodies or
 // image bytes, so the row stays small and any client can draw the cards.
 // `keepImage` stores an image and returns where, so clients can show it again.
+// The last `uploadedImageCount` image blocks came from uploaded files, which the row already lists
+// under `images`, so they are left out here.
 export function summarizePromptAttachments(
   prompt: AgentPromptInput,
-  keepImage?: (image: { data: string; mimeType: string }) => string | null,
+  options: {
+    keepImage?: (image: { data: string; mimeType: string }) => string | null;
+    uploadedImageCount?: number;
+  } = {},
 ): UserMessageAttachmentSummary[] {
   if (typeof prompt === "string") return [];
+  const { keepImage, uploadedImageCount = 0 } = options;
+  const imageCount = prompt.filter((block) => block.type === "image" && "data" in block).length;
+  let imageIndex = 0;
   return prompt.flatMap((block): UserMessageAttachmentSummary[] => {
     if (block.type === "image" && "data" in block) {
+      imageIndex += 1;
+      if (imageIndex > imageCount - uploadedImageCount) return [];
       const kept = keepImage?.({ data: block.data, mimeType: block.mimeType });
       return [
         {

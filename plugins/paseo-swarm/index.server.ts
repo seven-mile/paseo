@@ -1,3 +1,4 @@
+import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { syncAuthoredArtifacts } from "./server/artifacts";
 import { flushMailbox, markConsumed, noteTurnEnded, noteTurnStarted } from "./server/mailbox";
@@ -27,10 +28,12 @@ export default function contribute(server: PluginServerContext) {
   };
   registerOperations({
     handle(contract, handler) {
-      server.handle(contract, async (input, context) => {
+      // Swarm serves only request/response RPCs, so the RPC overload is the one to forward to.
+      const rpcHandler = handler as (input: unknown, context: PluginHandlerContext) => unknown;
+      server.handle(contract as PluginRpcContract, async (input, context) => {
         await ready;
         declare(context);
-        return handler(input, context);
+        return rpcHandler(input, context);
       });
     },
   });

@@ -250,3 +250,17 @@ const attachmentBrowserIcon = (
 const attachmentImageIcon = (
   <ThemedAttachmentImage size={ICON_SIZE.sm} uniProps={iconForegroundMutedMapping} />
 );
+
+/**
+ * How many of a message's attachments this client holds itself. The daemon's summaries stand in
+ * for a message only when this is zero. An uploaded image is the daemon's own copy, and the
+ * summaries already leave it out, so it does not count; an image sent inline does, since the
+ * summaries list it too.
+ */
+export function countLocalMessageAttachments(input: {
+  images: readonly { storageType: string }[];
+  attachments: readonly unknown[];
+}): number {
+  const localImages = input.images.filter((image) => image.storageType !== "daemon-upload");
+  return localImages.length + input.attachments.length;
+}
