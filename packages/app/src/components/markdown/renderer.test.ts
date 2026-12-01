@@ -706,7 +706,6 @@ it.each([
   "./x/y",
   "../x/y",
   "/x/y",
-  "a/b/c",
   String.raw`C:\Users\x`,
   "src/index.ts:12:3",
   "src/run:12",
@@ -732,6 +731,9 @@ it.each([
   "input/output",
   "read/write",
   "packages/app",
+  "a/b/c",
+  "packages/app/src",
+  "lint/format/typecheck",
   "123/file",
   "src/123",
 ])("leaves extensionless relative paths unlinked in prose and inline code: %s", (token) => {
@@ -741,6 +743,27 @@ it.each([
   );
   expect([...`Compare ${token}, then continue.`.matchAll(linkRecognition.text)]).toEqual([]);
   expect(linkRecognition.inlineCode.test(token)).toBe(false);
+});
+
+it.each(["A/B/C", "TCP/UDP/QUIC", "Claude/Codex/OpenCode", "packages/App/src"])(
+  "leaves capitalized slash phrases unlinked in prose: %s",
+  (token) => {
+    const { linkRecognition } = prepareMarkdownSource(`Compare ${token}, then continue.`, "/repo");
+    expect([...`Compare ${token}, then continue.`.matchAll(linkRecognition.text)]).toEqual([]);
+  },
+);
+
+it.each([
+  ["我们比较了A/B/C三种方案", []],
+  ["我们比较了a/b/c三种方案", []],
+  ["修改了packages/app/src/index.ts文件", ["packages/app/src/index.ts"]],
+  ["请看src/index.ts:12里的逻辑", ["src/index.ts:12"]],
+  ["请看README.md。", ["README.md"]],
+  ["参见 docs/说明.md 和 说明.md", ["docs/说明.md", "说明.md"]],
+  ["ファイルsrc/app.tsを開く", ["src/app.ts"]],
+])("ends prose paths at CJK text: %s", (text, expected) => {
+  const { linkRecognition } = prepareMarkdownSource(text, "/repo");
+  expect([...text.matchAll(linkRecognition.text)].map(([match]) => match)).toEqual(expected);
 });
 
 it("keeps prose and inline-code recognition enabled through the native regex adapter", () => {
