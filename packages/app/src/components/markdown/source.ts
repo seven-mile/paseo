@@ -18,8 +18,6 @@ const CJK_LETTER = String.raw`[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD
 const PATH_CHARACTER = String.raw`[a-zA-Z0-9${NON_CJK}_@.%+-]`;
 const PATH_LETTER = String.raw`[a-zA-Z]`;
 const PATH_SEGMENT = String.raw`${PATH_CHARACTER}*[a-zA-Z0-9${NON_CJK}_@%+-]`;
-// Capitalized words joined by slashes ("Claude/Codex/OpenCode", "A/B/C") are prose.
-const LOWER_PATH_SEGMENT = String.raw`(?![A-Z])${PATH_SEGMENT}`;
 const LINE_SUFFIX = String.raw`(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?)?`;
 const FILE_EXTENSIONS = [...ASSISTANT_FILE_EXTENSIONS]
   .map((extension) => extension.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`))
@@ -28,9 +26,10 @@ const PATH_PREFIX = String.raw`(?:[A-Za-z]:[\\/]|\.{0,2}\/|~\/)`;
 const HAS_PATH_LETTER = String.raw`(?=${PATH_CHARACTER}*(?:[\\/]${PATH_CHARACTER}*)*${PATH_LETTER})`;
 const SEPARATED_PATH = String.raw`${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})+`;
 const FILE_NAME = String.raw`(?:${PATH_SEGMENT}|${CJK_LETTER}+)\.(?:${FILE_EXTENSIONS})`;
-// Bare prose paths need a known extension, a line suffix, or at least two separators
-// between lowercase-led segments.
-const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${LOWER_PATH_SEGMENT}(?:[\\/]${LOWER_PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
+// Bare prose paths need a known extension or a line suffix. Slash phrases without
+// either ("lint/format/typecheck", "A/B/C") are almost always prose; agents put
+// directory paths in backticks, and inline code still links them.
+const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${SEPARATED_PATH}(?=:)))`;
 
 function createFilePattern(path: string): RegExp {
   // The native adapter mistakes a literal + in lookbehind for a quantifier; use its hex escape.
