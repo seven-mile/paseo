@@ -743,6 +743,27 @@ it.each([
   expect(linkRecognition.inlineCode.test(token)).toBe(false);
 });
 
+it.each(["A/B/C", "TCP/UDP/QUIC", "Claude/Codex/OpenCode", "packages/App/src"])(
+  "leaves slash phrases with a capitalized segment unlinked in prose: %s",
+  (token) => {
+    const { linkRecognition } = prepareMarkdownSource(`Compare ${token}, then continue.`, "/repo");
+    expect([...`Compare ${token}, then continue.`.matchAll(linkRecognition.text)]).toEqual([]);
+  },
+);
+
+it.each([
+  ["我们比较了A/B/C三种方案", []],
+  ["我们比较了a/b/c三种方案", ["a/b/c"]],
+  ["修改了packages/app/src目录", ["packages/app/src"]],
+  ["请看src/index.ts:12里的逻辑", ["src/index.ts:12"]],
+  ["请看README.md。", ["README.md"]],
+  ["参见 docs/说明.md 和 说明.md", ["docs/说明.md", "说明.md"]],
+  ["ファイルsrc/app.tsを開く", ["src/app.ts"]],
+])("ends prose paths at CJK text: %s", (text, expected) => {
+  const { linkRecognition } = prepareMarkdownSource(text, "/repo");
+  expect([...text.matchAll(linkRecognition.text)].map(([match]) => match)).toEqual(expected);
+});
+
 it("keeps prose and inline-code recognition enabled through the native regex adapter", () => {
   const { linkRecognition } = prepareMarkdownSource("3/4 src/index.ts");
   const native = toNativeLinkRecognition(linkRecognition);
