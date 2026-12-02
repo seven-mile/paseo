@@ -1,0 +1,154 @@
+name: Release Paseo Swarm CLI
+
+on:
+  push:
+    tags:
+      - "swarm-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact semver package version (e.g. 0.18.2-swarm.1). Defaults to <package.json version>-swarm.<run_number>."
+        required: false
+        type: string
+      tag:
+        description: "GitHub Release tag (e.g. swarm-v0.18.2-swarm.1). Defaults to swarm-v<version>."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-swarm-cli-${{ github.event_name == 'workflow_dispatch' && (inputs.tag || inputs.version || github.run_id) || github.ref }}
+  cancel-in-progress: false
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  NPM_CONFIG_AUDIT: "false"
+  NPM_CONFIG_FUND: "false"
+
+jobs:
+  release:
+    name: Build and publish @paseo-swarm CLI tarball
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: node scripts/pack-paseo-swarm-cli.mjs --resolve-meta
+
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Build CLI and server packages
+        run: npm run build:server:clean
+
+      - name: Stage, pack, and bundle @paseo-swarm/* packages
+        run: |
+          node scripts/pack-paseo-swarm-cli.mjs \
+            --version "${{ steps.meta.outputs.version }}" \
+            --output "$RUNNER_TEMP/swarm-cli-release" \
+            --source-sha "${{ github.sha }}" \
+            --workflow-sha "${{ github.sha }}"
+
+      - name: Verify release archive and checksums
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/swarm-cli-release"
+          sha256sum -c SHA256SUMS.txt
+
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          tar -xzf paseo-swarm-cli-packs.tar.gz -C "$verify_dir"
+
+          for pkg in highlight relay protocol client plugin server cli; do
+            tgz="$verify_dir/paseo-swarm-${pkg}-${RELEASE_VERSION}.tgz"
+            test -s "$tgz" || { echo "Missing or empty tarball: $tgz"; exit 1; }
+          done
+          test -s "$verify_dir/staging-manifest.json" || { echo "Missing staging-manifest.json"; exit 1; }
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          release_dir="$RUNNER_TEMP/swarm-cli-release"
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          download_url="https://github.com/${{ github.repository }}/releases/latest/download/paseo-swarm-cli-packs.tar.gz"
+          sha256="$(awk '{print $1}' "$release_dir/SHA256SUMS.txt")"
+
+          cat > "$notes_file" <<EOF
+          Paseo Swarm CLI (\`@paseo-swarm/*\` \`${RELEASE_VERSION}\`, headless server without bundled Web UI).
+
+          - **Source commit:** \`${{ github.sha }}\`
+          - **Archive:** \`paseo-swarm-cli-packs.tar.gz\`
+          - **SHA-256:** \`${sha256}\`
+
+          ### Install
+
+          \`\`\`bash
+          tmp="\$(mktemp -d)"
+          curl -fsSL ${download_url} | tar -xz -C "\$tmp"
+          npm install -g \\
+            "@getpaseo/highlight@file:\$tmp"/paseo-swarm-highlight-*.tgz \\
+            "@getpaseo/relay@file:\$tmp"/paseo-swarm-relay-*.tgz \\
+            "@getpaseo/protocol@file:\$tmp"/paseo-swarm-protocol-*.tgz \\
+            "@getpaseo/client@file:\$tmp"/paseo-swarm-client-*.tgz \\
+            "@getpaseo/plugin@file:\$tmp"/paseo-swarm-plugin-*.tgz \\
+            "@getpaseo/server@file:\$tmp"/paseo-swarm-server-*.tgz \\
+            "\$tmp"/paseo-swarm-cli-*.tgz
+          rm -rf "\$tmp"
+          \`\`\`
+
+          To isolate from an existing global \`@getpaseo/cli\` installation, pass \`--prefix ~/.local/paseo-swarm\` to \`npm install -g\` and add \`~/.local/paseo-swarm/bin\` to \`PATH\`.
+          EOF
+
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              "$release_dir/paseo-swarm-cli-packs.tar.gz" \
+              "$release_dir/SHA256SUMS.txt" \
+              --clobber \
+              --repo "${{ github.repository }}"
+            gh release edit "$RELEASE_TAG" \
+              --title "Paseo Swarm CLI $RELEASE_TAG" \
+              --notes-file "$notes_file" \
+              --latest \
+              --repo "${{ github.repository }}"
+          else
+            gh release create "$RELEASE_TAG" \
+              "$release_dir/paseo-swarm-cli-packs.tar.gz" \
+              "$release_dir/SHA256SUMS.txt" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "Paseo Swarm CLI $RELEASE_TAG" \
+              --notes-file "$notes_file" \
+              --latest
+          fi
+
+          {
+            echo "### Paseo Swarm CLI Release"
+            echo ""
+            echo "- Tag: \`${RELEASE_TAG}\`"
+            echo "- Package version: \`${RELEASE_VERSION}\`"
+            echo "- Latest archive URL: ${download_url}"
+            echo "- SHA-256: \`${sha256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
