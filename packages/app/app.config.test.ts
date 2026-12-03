@@ -90,7 +90,12 @@ describe("Android app config", () => {
       const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["android"] });
       expect(exp.name).toBe("Paseo Swarm");
       expect(exp.scheme).toBe("paseo-swarm");
+      expect(exp.icon).toBe("./assets/images/swarm-icon.png");
       expect(exp.android?.package).toBe("local.sevenmile.paseo.swarm");
+      expect(exp.android?.adaptiveIcon?.foregroundImage).toBe(
+        "./assets/images/swarm-android-icon-foreground.png",
+      );
+      expect(exp.android?.adaptiveIcon?.backgroundColor).toBe("#0C0910");
     } finally {
       if (previousVariant === undefined) {
         delete process.env.APP_VARIANT;

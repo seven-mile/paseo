@@ -100,6 +100,9 @@ export default () => {
       name: "Paseo Swarm",
       packageId: "local.sevenmile.paseo.swarm",
       scheme: "paseo-swarm",
+      icon: "./assets/images/swarm-icon.png",
+      androidIconForeground: "./assets/images/swarm-android-icon-foreground.png",
+      androidIconBackground: "#0C0910",
       googleServicesFile: undefined,
       googleServiceInfoPlist: undefined,
     },
@@ -114,7 +117,7 @@ export default () => {
       slug: "voice-mobile",
       version: nativeReleaseVersion.appVersion,
       orientation: "default",
-      icon: "./assets/images/icon.png",
+      icon: variant.icon ?? "./assets/images/icon.png",
       scheme: variant.scheme ?? "paseo",
       userInterfaceStyle: "automatic",
       newArchEnabled: true,
@@ -133,8 +136,9 @@ export default () => {
       },
       android: {
         adaptiveIcon: {
-          backgroundColor: "#000000",
-          foregroundImage: "./assets/images/android-icon-foreground.png",
+          backgroundColor: variant.androidIconBackground ?? "#000000",
+          foregroundImage:
+            variant.androidIconForeground ?? "./assets/images/android-icon-foreground.png",
         },
         edgeToEdgeEnabled: true,
         predictiveBackGestureEnabled: false,
