@@ -83,6 +83,23 @@ describe("Android app config", () => {
   );
 
   // Without it, a dark device paints AppCompat's #303030 between the splash and the first screen.
+  it("isolates the swarm variant package id, display name, and URL scheme", async () => {
+    const previousVariant = process.env.APP_VARIANT;
+    process.env.APP_VARIANT = "swarm";
+    try {
+      const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["android"] });
+      expect(exp.name).toBe("Paseo Swarm");
+      expect(exp.scheme).toBe("paseo-swarm");
+      expect(exp.android?.package).toBe("local.sevenmile.paseo.swarm");
+    } finally {
+      if (previousVariant === undefined) {
+        delete process.env.APP_VARIANT;
+      } else {
+        process.env.APP_VARIANT = previousVariant;
+      }
+    }
+  }, 30_000);
+
   it("paints the app window in the splash colour", async () => {
     const appTheme = await resolveAndroidAppThemeItems();
     expect(appTheme["android:windowBackground"]).toBe("@color/splashscreen_background");
