@@ -9,14 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import {
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  type GestureResponderEvent,
-  type PressableStateCallbackType,
-} from "react-native";
+import { Pressable, ScrollView, Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { GestureType } from "react-native-gesture-handler";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
@@ -158,13 +151,15 @@ function PlannerGroup({
     onMessage: (agent: Agent) => void;
   }) {
   const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
   const [expanded, setExpanded] = useState(true);
   const toggleExpanded = useCallback(() => setExpanded((value) => !value), []);
   // A row opens its seat whatever the occupant state; a seat with no agent yet starts one from
   // its first message there.
   const openAgent = useCallback(
-    (agent: Agent) => openSwarmSeat({ serverId, seatId: agent.id, workspaceId: agent.workspaceId }),
-    [serverId],
+    (agent: Agent) =>
+      openSwarmSeat({ serverId, seatId: agent.id, workspaceId: agent.workspaceId, isCompact }),
+    [isCompact, serverId],
   );
   const supervisors = useMemo(
     () =>
@@ -287,7 +282,7 @@ function PlannerRow({
   const selectionAccessibilityState = useMemo(() => ({ selected }), [selected]);
   const expansionAccessibilityState = useMemo(() => ({ expanded }), [expanded]);
   const [hovered, setHovered] = useState(false);
-  const [pressed, setPressed] = useState(false);
+  const [isHighlighted, setIsHighlighted] = useState(false);
   const [focused, setFocused] = useState(false);
   const interaction = useLongPressDragInteraction({ drag, menuController: null });
   const {
@@ -300,17 +295,6 @@ function PlannerRow({
   const handleMouseLeave = useCallback(() => setHovered(false), []);
   const handleFocus = useCallback(() => setFocused(true), []);
   const handleBlur = useCallback(() => setFocused(false), []);
-  const handlePressIn = useCallback(
-    (event: GestureResponderEvent) => {
-      setPressed(true);
-      interaction.handlePressIn(event);
-    },
-    [interaction],
-  );
-  const handlePressOut = useCallback(() => {
-    setPressed(false);
-    interaction.handlePressOut();
-  }, [interaction]);
   const handlePress = useCallback(() => {
     if (interaction.didLongPressRef.current) {
       interaction.didLongPressRef.current = false;
@@ -342,21 +326,15 @@ function PlannerRow({
     },
     [onOpenTasks],
   );
-  const selectionStyle = useCallback(
-    ({ pressed: rowPressed }: PressableStateCallbackType) => [
-      styles.rowSelectionTarget,
-      rowPressed && styles.projectRowPressed,
-    ],
-    [],
-  );
   return (
     <View
+      collapsable={false}
       {...(isWeb ? { onMouseEnter: handleMouseEnter, onMouseLeave: handleMouseLeave } : {})}
       style={[
         styles.projectRow,
         (hovered || focused) && styles.projectRowHovered,
         selected && styles.projectRowSelected,
-        (pressed || isDragging) && styles.projectRowPressed,
+        isDragging && styles.projectRowPressed,
       ]}
     >
       <View
@@ -375,11 +353,12 @@ function PlannerRow({
               accessibilityState={selectionAccessibilityState}
               aria-selected={selected}
               testID={`swarm-planner-row-${planner.id}`}
-              style={selectionStyle}
+              style={styles.rowSelectionTarget}
               highlightStyle={styles.projectRowPressed}
-              onPressIn={handlePressIn}
+              onHighlightChange={setIsHighlighted}
+              onPressIn={interaction.handlePressIn}
               onTouchMove={interaction.handleTouchMove}
-              onPressOut={handlePressOut}
+              onPressOut={interaction.handlePressOut}
             />
           </TooltipTrigger>
           <TooltipContent side="right" align="center" offset={8}>
@@ -395,7 +374,7 @@ function PlannerRow({
           projectViewKey={`swarm:${planner.id}`}
           backdrop={getSidebarRowBackdrop({
             isHovered: hovered || focused,
-            isHighlighted: pressed,
+            isHighlighted,
             isDragging,
             selected,
           })}
@@ -508,15 +487,9 @@ function AgentRow({
     [agent, onOpenTasks],
   );
   const handleMessage = useCallback(() => onMessage(agent), [agent, onMessage]);
-  const selectionStyle = useCallback(
-    ({ pressed }: PressableStateCallbackType) => [
-      styles.rowSelectionTarget,
-      pressed && styles.workspaceRowPressed,
-    ],
-    [],
-  );
   return (
     <View
+      collapsable={false}
       {...(isWeb ? { onMouseEnter: handleMouseEnter, onMouseLeave: handleMouseLeave } : {})}
       style={[
         styles.workspaceRow,
@@ -537,7 +510,7 @@ function AgentRow({
           accessibilityState={selectionAccessibilityState}
           aria-selected={selected}
           testID={`swarm-agent-row-${agent.id}`}
-          style={selectionStyle}
+          style={styles.rowSelectionTarget}
           highlightStyle={styles.workspaceRowPressed}
           onPressIn={interaction.handlePressIn}
           onTouchMove={interaction.handleTouchMove}
@@ -1196,7 +1169,7 @@ const styles = StyleSheet.create((theme, runtime) => ({
   },
   // Row selection is a sibling of its controls so menu/portal presses cannot activate it.
   rowSelectionTarget: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: theme.borderRadius.lg,
   },
   workspaceRowMain: {
