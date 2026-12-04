@@ -6281,3 +6281,129 @@ describe("ACPAgentSession interrupt settlement and hung-cancel retirement (#3256
     }
   });
 });
+
+describe("ACP session _meta.systemPrompt forwarding", () => {
+  function makeSession(args: {
+    systemPrompt?: string;
+    agentCapabilities?: Record<string, unknown>;
+    handle?: AgentPersistenceHandle;
+  }) {
+    const newSession = vi.fn().mockResolvedValue({
+      sessionId: "session-new",
+      modes: null,
+      models: null,
+      configOptions: [],
+    });
+    const loadSession = vi.fn().mockResolvedValue({
+      sessionId: "session-loaded",
+      modes: null,
+      models: null,
+      configOptions: [],
+    });
+    const unstableResumeSession = vi.fn().mockResolvedValue({
+      sessionId: "session-resumed",
+      modes: null,
+      models: null,
+      configOptions: [],
+    });
+
+    class TestSession extends ACPAgentSession {
+      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
+        return {
+          child: createProbeChildStub(),
+          connection: {
+            prompt: vi.fn(),
+            newSession,
+            loadSession,
+            unstable_resumeSession: unstableResumeSession,
+          } as unknown as ClientSideConnection,
+          initialize: { agentCapabilities: args.agentCapabilities ?? {} },
+        } as SpawnedACPProcess;
+      }
+    }
+
+    const session = new TestSession(
+      {
+        provider: "test-acp",
+        cwd: "/tmp/paseo-acp-system-prompt",
+        ...(args.systemPrompt !== undefined ? { systemPrompt: args.systemPrompt } : {}),
+      },
+      {
+        provider: "test-acp",
+        logger: createTestLogger(),
+        defaultCommand: ["test-acp"],
+        defaultModes: [],
+        capabilities: {
+          supportsStreaming: true,
+          supportsSessionPersistence: true,
+          supportsDynamicModes: true,
+          supportsMcpServers: true,
+          supportsReasoningStream: true,
+          supportsToolInvocations: true,
+        },
+        handle: args.handle,
+      },
+    );
+
+    return { session, newSession, loadSession, unstableResumeSession };
+  }
+
+  test("forwards trimmed _meta.systemPrompt on newSession", async () => {
+    const { session, newSession } = makeSession({
+      systemPrompt: "  You are a focused reviewer.  \n",
+    });
+
+    await session.initializeNewSession();
+
+    expect(newSession).toHaveBeenCalledWith({
+      cwd: "/tmp/paseo-acp-system-prompt",
+      mcpServers: [],
+      _meta: { systemPrompt: "You are a focused reviewer." },
+    });
+  });
+
+  test("omits _meta when systemPrompt is unset or whitespace-only", async () => {
+    const { session, newSession } = makeSession({ systemPrompt: "   \n\t  " });
+
+    await session.initializeNewSession();
+
+    expect(newSession).toHaveBeenCalledWith({
+      cwd: "/tmp/paseo-acp-system-prompt",
+      mcpServers: [],
+    });
+  });
+
+  test("forwards _meta.systemPrompt on loadSession", async () => {
+    const { session, loadSession } = makeSession({
+      systemPrompt: "Standing instructions",
+      agentCapabilities: { loadSession: true },
+      handle: { sessionId: "session-loaded", provider: "test-acp" },
+    });
+
+    await session.initializeResumedSession();
+
+    expect(loadSession).toHaveBeenCalledWith({
+      sessionId: "session-loaded",
+      cwd: "/tmp/paseo-acp-system-prompt",
+      mcpServers: [],
+      _meta: { systemPrompt: "Standing instructions" },
+    });
+  });
+
+  test("forwards _meta.systemPrompt on unstable_resumeSession", async () => {
+    const { session, unstableResumeSession } = makeSession({
+      systemPrompt: "Standing instructions",
+      agentCapabilities: { sessionCapabilities: { resume: {} } },
+      handle: { sessionId: "session-resumed", provider: "test-acp" },
+    });
+
+    await session.initializeResumedSession();
+
+    expect(unstableResumeSession).toHaveBeenCalledWith({
+      sessionId: "session-resumed",
+      cwd: "/tmp/paseo-acp-system-prompt",
+      mcpServers: [],
+      _meta: { systemPrompt: "Standing instructions" },
+    });
+  });
+});

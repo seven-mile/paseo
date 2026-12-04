@@ -2170,10 +2170,12 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       this.connection = spawned.connection;
       this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
 
+      const sessionMeta = this.acpSessionMeta();
       const response = await this.runACPRequest(() =>
         this.connection!.newSession({
           cwd: this.config.cwd,
           mcpServers: this.acpMcpServers(),
+          ...(sessionMeta ? { _meta: sessionMeta } : {}),
         }),
       );
       this.sessionId = response.sessionId;
@@ -2210,6 +2212,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       this.bootstrapThreadEventPending = true;
 
       const sessionCapabilities = this.agentCapabilities?.sessionCapabilities;
+      const sessionMeta = this.acpSessionMeta();
       if (this.agentCapabilities?.loadSession) {
         this.replayingHistory = true;
         const response = await this.runACPRequest(() =>
@@ -2217,6 +2220,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
             sessionId: handle.sessionId,
             cwd: this.config.cwd,
             mcpServers: this.acpMcpServers(),
+            ...(sessionMeta ? { _meta: sessionMeta } : {}),
           }),
         );
         this.deliverTranslatedEvents(this.flushPendingUserMessage());
@@ -2229,6 +2233,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
             sessionId: handle.sessionId,
             cwd: this.config.cwd,
             mcpServers: this.acpMcpServers(),
+            ...(sessionMeta ? { _meta: sessionMeta } : {}),
           }),
         );
         this.applySessionState(response);
@@ -3559,6 +3564,11 @@ export class ACPAgentSession implements AgentSession, ACPClient {
 
   private acpMcpServers(): McpServer[] {
     return this.capabilities.supportsMcpServers ? normalizeMcpServers(this.config.mcpServers) : [];
+  }
+
+  private acpSessionMeta(): Record<string, unknown> | undefined {
+    const systemPrompt = this.config.systemPrompt?.trim();
+    return systemPrompt ? { systemPrompt } : undefined;
   }
 
   private applySessionState(response: SessionStateResponse): void {
