@@ -6407,3 +6407,203 @@ describe("ACP session _meta.systemPrompt forwarding", () => {
     });
   });
 });
+
+describe("ACP _session/steering support", () => {
+  function makeSteeringSession(opts: {
+    initializeMeta?: Record<string, unknown> | null;
+    extMethodImpl?: (
+      method: string,
+      params: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+    handle?: { sessionId: string; provider: string };
+    agentCapabilities?: Record<string, unknown>;
+  }) {
+    const extMethod = vi.fn(
+      opts.extMethodImpl ?? (async () => ({ outcome: "injected", messageId: "steer-msg-1" })),
+    );
+    let resolvePrompt!: (value: { stopReason: string }) => void;
+    const promptFn = vi.fn(
+      () =>
+        new Promise<{ stopReason: string }>((resolve) => {
+          resolvePrompt = resolve;
+        }),
+    );
+    const newSession = vi.fn(async () => ({ sessionId: "session-steer-1" }));
+    const loadSession = vi.fn(async () => ({}));
+    const abortController = new AbortController();
+
+    const session = new ACPAgentSession(
+      {
+        provider: "test-acp",
+        cwd: "/tmp/paseo-acp-steering",
+      },
+      {
+        provider: "test-acp",
+        capabilities: {
+          supportsStreaming: true,
+          supportsSessionPersistence: true,
+          supportsDynamicModes: false,
+          supportsMcpServers: true,
+          supportsReasoningStream: true,
+          supportsToolInvocations: true,
+        },
+        logger: createTestLogger(),
+        defaultCommand: ["test-acp"],
+        defaultModes: [],
+        handle: opts.handle,
+      },
+    );
+
+    vi.spyOn(
+      session as unknown as { spawnProcess: () => Promise<unknown> },
+      "spawnProcess",
+    ).mockResolvedValue({
+      child: { kill: vi.fn(), exitCode: null, signalCode: null },
+      connection: {
+        newSession,
+        loadSession,
+        prompt: promptFn,
+        extMethod,
+        signal: abortController.signal,
+      },
+      initialize: {
+        protocolVersion: 1,
+        agentCapabilities: opts.agentCapabilities ?? { loadSession: true },
+        ...(opts.initializeMeta !== undefined ? { _meta: opts.initializeMeta } : {}),
+      },
+    });
+
+    return {
+      session,
+      extMethod,
+      promptFn,
+      resolvePrompt: () => resolvePrompt({ stopReason: "end_turn" }),
+    };
+  }
+
+  test("omits steerActiveTurn when initialize does not advertise _meta.steering.supported", async () => {
+    const { session } = makeSteeringSession({ initializeMeta: {} });
+    await session.initializeNewSession();
+    expect(session.steerActiveTurn).toBeUndefined();
+  });
+
+  test("exposes steerActiveTurn on new and resumed sessions when _meta.steering.supported is true", async () => {
+    const { session, extMethod, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+    });
+    await session.initializeNewSession();
+    expect(typeof session.steerActiveTurn).toBe("function");
+
+    const { turnId } = await session.startTurn("initial task");
+    const result = await session.steerActiveTurn!("adjust plan", { expectedTurnId: turnId });
+
+    expect(result).toEqual({ status: "accepted", providerMessageId: "steer-msg-1" });
+    expect(extMethod).toHaveBeenCalledWith("_session/steering", {
+      sessionId: "session-steer-1",
+      prompt: [{ type: "text", text: "adjust plan" }],
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+
+    resolvePrompt();
+
+    const resumed = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+      handle: { sessionId: "session-resumed-1", provider: "test-acp" },
+    });
+    await resumed.session.initializeResumedSession();
+    expect(typeof resumed.session.steerActiveTurn).toBe("function");
+  });
+
+  test("returns unavailable when expectedTurnId does not match the active turn", async () => {
+    const { session, extMethod, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+    });
+    await session.initializeNewSession();
+
+    // Idle session
+    expect(await session.steerActiveTurn!("hello", { expectedTurnId: "turn-none" })).toEqual({
+      status: "unavailable",
+    });
+    expect(extMethod).not.toHaveBeenCalled();
+
+    // Wrong turn id
+    await session.startTurn("initial task");
+    expect(await session.steerActiveTurn!("hello", { expectedTurnId: "wrong-turn" })).toEqual({
+      status: "unavailable",
+    });
+    expect(extMethod).not.toHaveBeenCalled();
+    resolvePrompt();
+  });
+
+  test("returns unavailable when adapter responds with promptRequired", async () => {
+    const { session, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+      extMethodImpl: async () => ({ outcome: "promptRequired", reason: "noRunningTurn" }),
+    });
+    await session.initializeNewSession();
+    const { turnId } = await session.startTurn("initial task");
+
+    const result = await session.steerActiveTurn!("adjust plan", { expectedTurnId: turnId });
+    expect(result).toEqual({ status: "unavailable" });
+    resolvePrompt();
+  });
+
+  test("disables steering and returns unavailable on JSON-RPC -32601 method not found", async () => {
+    const { session, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+      extMethodImpl: async () => {
+        throw Object.assign(new Error("Method not found"), { code: -32601 });
+      },
+    });
+    await session.initializeNewSession();
+    const { turnId } = await session.startTurn("initial task");
+
+    const result = await session.steerActiveTurn!("adjust plan", { expectedTurnId: turnId });
+    expect(result).toEqual({ status: "unavailable" });
+    expect(session.steerActiveTurn).toBeUndefined();
+    resolvePrompt();
+  });
+
+  test("throws when adapter responds with outcome failed", async () => {
+    const { session, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+      extMethodImpl: async () => ({ outcome: "failed", message: "backend overloaded" }),
+    });
+    await session.initializeNewSession();
+    const { turnId } = await session.startTurn("initial task");
+
+    await expect(
+      session.steerActiveTurn!("adjust plan", { expectedTurnId: turnId }),
+    ).rejects.toThrow(/backend overloaded/);
+    resolvePrompt();
+  });
+
+  test("denies pending permissions when clearPendingPermissions is true and steer is accepted", async () => {
+    const { session, resolvePrompt } = makeSteeringSession({
+      initializeMeta: { steering: { supported: true } },
+    });
+    await session.initializeNewSession();
+    const { turnId } = await session.startTurn("initial task");
+
+    const permissionPromise = session.requestPermission({
+      sessionId: "session-steer-1",
+      toolCall: { toolCallId: "tc-1", title: "Run command" },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "reject", name: "Reject", kind: "reject_once" },
+      ],
+    });
+    expect(session.getPendingPermissions()).toHaveLength(1);
+
+    const result = await session.steerActiveTurn!("stop and switch", {
+      expectedTurnId: turnId,
+      clearPendingPermissions: true,
+    });
+    expect(result).toEqual({ status: "accepted", providerMessageId: "steer-msg-1" });
+    expect(session.getPendingPermissions()).toHaveLength(0);
+    await expect(permissionPromise).resolves.toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+    resolvePrompt();
+  });
+});
