@@ -108,6 +108,8 @@ import {
   type ProviderCatalog,
   type ResolveAgentCreateConfigInput,
   type ResolveAgentCreateConfigResult,
+  type SteerActiveTurnOptions,
+  type SteerResult,
   type ToolCallDetail,
   type ToolCallTimelineItem,
 } from "../agent-sdk-types.js";
@@ -184,6 +186,22 @@ function describeACPDisconnect(child: ChildProcess | null): string {
     return `ACP agent disconnected (exit code ${child.exitCode})`;
   }
   return "ACP agent disconnected";
+}
+
+const ACP_STEERING_METHOD = "_session/steering";
+
+function supportsACPSteering(initialize: InitializeResponse | null | undefined): boolean {
+  const meta = initialize?._meta;
+  if (!isRecord(meta)) return false;
+  const steering = meta.steering;
+  return isRecord(steering) && steering.supported === true;
+}
+
+function isACPMethodNotFoundError(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  if (error.code === -32601) return true;
+  const cause = error.cause;
+  return isRecord(cause) && cause.code === -32601;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -2064,6 +2082,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private child: ChildProcessWithoutNullStreams | null = null;
   private connection: ClientSideConnection | null = null;
   private agentCapabilities: ACPAgentCapabilities | null = null;
+  private steeringSupported = false;
   private sessionId: string | null = null;
   private readonly earlySessionUpdates: SessionNotification[] = [];
   private currentMode: string | null = null;
@@ -2169,6 +2188,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       this.child = spawned.child;
       this.connection = spawned.connection;
       this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
+      this.steeringSupported = supportsACPSteering(spawned.initialize);
 
       const sessionMeta = this.acpSessionMeta();
       const response = await this.runACPRequest(() =>
@@ -2208,6 +2228,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       this.child = spawned.child;
       this.connection = spawned.connection;
       this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
+      this.steeringSupported = supportsACPSteering(spawned.initialize);
       this.sessionId = handle.sessionId;
       this.bootstrapThreadEventPending = true;
 
@@ -2374,6 +2395,99 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       .finally(() => connection.signal.removeEventListener("abort", failOnDisconnect));
 
     return { turnId };
+  }
+
+  /** Offered only when the ACP agent advertised `_meta.steering.supported === true`. */
+  get steerActiveTurn():
+    | ((prompt: AgentPromptInput, options: SteerActiveTurnOptions) => Promise<SteerResult>)
+    | undefined {
+    if (!this.steeringSupported) return undefined;
+    return (prompt, options) => this.steerActiveTurnInternal(prompt, options);
+  }
+
+  private async steerActiveTurnInternal(
+    prompt: AgentPromptInput,
+    options: SteerActiveTurnOptions,
+  ): Promise<SteerResult> {
+    const connection = this.connection;
+    const sessionId = this.sessionId;
+    if (
+      this.closed ||
+      this.retiringForInterrupt ||
+      this.retiredAfterInterrupt ||
+      !connection ||
+      connection.signal.aborted ||
+      !sessionId ||
+      this.activeForegroundTurnId !== options.expectedTurnId
+    ) {
+      return { status: "unavailable" };
+    }
+
+    let response: Record<string, unknown>;
+    try {
+      response = await this.runACPRequest(() =>
+        connection.extMethod(ACP_STEERING_METHOD, {
+          sessionId,
+          prompt: toACPContentBlocks(prompt),
+          _meta: {
+            steering: {
+              idleBehavior: "promptRequired",
+            },
+          },
+        }),
+      );
+    } catch (error) {
+      if (isACPMethodNotFoundError(error)) {
+        this.steeringSupported = false;
+        return { status: "unavailable" };
+      }
+      throw error;
+    }
+
+    const outcome = typeof response.outcome === "string" ? response.outcome : null;
+    if (outcome === "injected") {
+      if (options.clearPendingPermissions === true) {
+        await this.clearPendingPermissionsForSteer();
+      }
+      const providerMessageId =
+        typeof response.messageId === "string" && response.messageId.length > 0
+          ? response.messageId
+          : undefined;
+      return {
+        status: "accepted",
+        ...(providerMessageId ? { providerMessageId } : {}),
+      };
+    }
+    if (outcome === "promptRequired") {
+      return { status: "unavailable" };
+    }
+
+    let detail = "invalid steering response";
+    if (typeof response.message === "string" && response.message.trim().length > 0) {
+      detail = response.message.trim();
+    } else if (outcome) {
+      detail = `unexpected steering outcome: ${outcome}`;
+    }
+    throw new Error(`${this.provider} steering failed: ${detail}`);
+  }
+
+  private async clearPendingPermissionsForSteer(): Promise<void> {
+    for (const request of this.getPendingPermissions()) {
+      if (!this.pendingPermissions.has(request.id)) {
+        continue;
+      }
+      try {
+        await this.respondToPermission(request.id, {
+          behavior: "deny",
+          message: "Superseded by a newer user message.",
+        });
+      } catch (error) {
+        this.logger.warn(
+          { err: error, requestId: request.id },
+          "Failed to deny pending ACP permission superseded by steer",
+        );
+      }
+    }
   }
 
   // The SDK aborts the connection without rejecting the pending prompt, and before the child's
