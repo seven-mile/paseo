@@ -6607,3 +6607,170 @@ describe("ACP _session/steering support", () => {
     resolvePrompt();
   });
 });
+
+describe("ACP tool call detail mapping", () => {
+  function replayToolUpdates(updates: SessionUpdate[]) {
+    const session = createSessionWithConfig({ provider: "maso" });
+    const events: AgentStreamEvent[] = [];
+    asInternals<ACPSessionInternals>(session).sessionId = "session-tool-1";
+    session.subscribe((event) => events.push(event));
+    for (const update of updates) {
+      session.sessionUpdate({ sessionId: "session-tool-1", update });
+    }
+    return events.flatMap((event) =>
+      event.type === "timeline" && event.item.type === "tool_call" ? [event.item] : [],
+    );
+  }
+
+  test("preserves required ACP title and string rawOutput when kind=edit has no diff payload", () => {
+    const items = replayToolUpdates([
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-compound",
+        title: "Write: read_rsi_mid.py; Bash: python3 /tmp/read_rsi_mid.py",
+        kind: "edit",
+        status: "in_progress",
+        locations: [{ path: "/tmp/read_rsi_mid.py" }],
+        rawInput: { code: "await tools.write_file(...); await tools.run_command(...);" },
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tc-compound",
+        title: "Write: read_rsi_mid.py; Bash: python3 /tmp/read_rsi_mid.py",
+        status: "completed",
+        rawOutput: "Total messages: 244\n=== #225 ===",
+      },
+    ]);
+
+    expect(items).toHaveLength(2);
+    expect(items[1]).toMatchObject({
+      type: "tool_call",
+      callId: "tc-compound",
+      name: "Write: read_rsi_mid.py; Bash: python3 /tmp/read_rsi_mid.py",
+      status: "completed",
+      detail: {
+        type: "plain_text",
+        icon: "pencil",
+        text: "Total messages: 244\n=== #225 ===",
+      },
+      metadata: {
+        kind: "edit",
+        title: "Write: read_rsi_mid.py; Bash: python3 /tmp/read_rsi_mid.py",
+      },
+    });
+  });
+
+  test("upgrades kind=edit to structured edit detail when a diff content block arrives", () => {
+    const items = replayToolUpdates([
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-edit",
+        title: "Edit: README.md",
+        kind: "edit",
+        status: "in_progress",
+        locations: [{ path: "/repo/README.md" }],
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tc-edit",
+        status: "completed",
+        content: [
+          {
+            type: "diff",
+            path: "/repo/README.md",
+            oldText: "Helo",
+            newText: "Hello",
+          },
+        ],
+      },
+    ]);
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      name: "Edit: README.md",
+      detail: { type: "plain_text", icon: "pencil" },
+    });
+    expect(items[1]).toMatchObject({
+      name: "edit",
+      status: "completed",
+      detail: {
+        type: "edit",
+        filePath: "/repo/README.md",
+        oldString: "Helo",
+        newString: "Hello",
+      },
+    });
+  });
+
+  test("reads string rawOutput across execute, read, search, and fetch tool kinds", () => {
+    const items = replayToolUpdates([
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-exec",
+        title: "Bash: git status",
+        kind: "execute",
+        status: "completed",
+        rawInput: { command: "git status" },
+        rawOutput: "On branch main\nnothing to commit",
+      },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-read",
+        title: "Read: README.md",
+        kind: "read",
+        status: "completed",
+        locations: [{ path: "/repo/README.md" }],
+        rawOutput: "# README\nhello",
+      },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-search",
+        title: "Search: foo",
+        kind: "search",
+        status: "completed",
+        rawInput: { query: "foo" },
+        rawOutput: "a.ts:1:foo",
+      },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-fetch",
+        title: "Fetch: https://example.com",
+        kind: "fetch",
+        status: "completed",
+        rawInput: { url: "https://example.com" },
+        rawOutput: "<html>ok</html>",
+      },
+    ]);
+
+    expect(items.map((item) => item.detail)).toEqual([
+      {
+        type: "shell",
+        command: "git status",
+        cwd: undefined,
+        output: "On branch main\nnothing to commit",
+        exitCode: undefined,
+      },
+      {
+        type: "read",
+        filePath: "/repo/README.md",
+        content: "# README\nhello",
+        offset: undefined,
+        limit: undefined,
+      },
+      {
+        type: "search",
+        query: "foo",
+        toolName: "search",
+        content: "a.ts:1:foo",
+        filePaths: undefined,
+      },
+      {
+        type: "fetch",
+        url: "https://example.com",
+        prompt: undefined,
+        result: "<html>ok</html>",
+        code: undefined,
+      },
+    ]);
+  });
+});
