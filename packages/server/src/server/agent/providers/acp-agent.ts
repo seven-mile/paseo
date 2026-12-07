@@ -4553,10 +4553,14 @@ function mapToolSnapshotToTimeline(
 ): ToolCallTimelineItem {
   const status = mapToolStatus(snapshot.status);
   const detail = mapToolDetail(snapshot, terminals);
+  const name =
+    detail.type === "plain_text" && detail.label === undefined
+      ? snapshot.title
+      : (snapshot.kind ?? snapshot.title);
   const base = {
     type: "tool_call" as const,
     callId: snapshot.toolCallId,
-    name: snapshot.kind ?? snapshot.title,
+    name,
     detail,
     metadata: {
       kind: snapshot.kind ?? undefined,
@@ -4652,27 +4656,55 @@ function mapToolDetail(
   }
 }
 
+function readRawOutputText(
+  rawOutput: unknown,
+  rawOutputRecord: Record<string, unknown> | null,
+  keys: string[],
+): string | undefined {
+  if (typeof rawOutput === "string") {
+    return rawOutput.length > 0 ? rawOutput : undefined;
+  }
+  return readString(rawOutputRecord, keys);
+}
+
 function buildReadToolDetail(context: MapToolDetailContext): ToolCallDetail {
   const { snapshot, firstLocation, textContent, rawInput, rawOutput } = context;
   return {
     type: "read",
     filePath: firstLocation ?? readString(rawInput, ["path", "filePath", "file"]) ?? snapshot.title,
-    content: textContent ?? readString(rawOutput, ["content", "text"]),
+    content: textContent ?? readRawOutputText(snapshot.rawOutput, rawOutput, ["content", "text"]),
     offset: readNumber(rawInput, ["offset", "line"]),
     limit: readNumber(rawInput, ["limit"]),
   };
 }
 
 function buildEditToolDetail(context: MapToolDetailContext): ToolCallDetail {
-  const { snapshot, firstLocation, textContent, diffContent, rawInput } = context;
+  const { snapshot, firstLocation, textContent, diffContent, rawInput, rawOutput } = context;
+  const oldString = diffContent?.oldText ?? readString(rawInput, ["oldText", "oldString"]);
+  const newString =
+    snapshot.kind === "delete"
+      ? ""
+      : (diffContent?.newText ?? readString(rawInput, ["newText", "newString"]));
+  const hasStructuredEdit =
+    snapshot.kind === "delete" ||
+    diffContent !== null ||
+    oldString !== undefined ||
+    newString !== undefined ||
+    textContent !== undefined;
+  if (!hasStructuredEdit) {
+    return {
+      type: "plain_text",
+      icon: "pencil",
+      text:
+        readRawOutputText(snapshot.rawOutput, rawOutput, ["output", "text", "content"]) ??
+        stringifyUnknown(snapshot.rawOutput),
+    };
+  }
   return {
     type: "edit",
     filePath: firstLocation ?? readString(rawInput, ["path", "filePath", "file"]) ?? snapshot.title,
-    oldString: diffContent?.oldText ?? readString(rawInput, ["oldText", "oldString"]),
-    newString:
-      snapshot.kind === "delete"
-        ? ""
-        : (diffContent?.newText ?? readString(rawInput, ["newText", "newString"])),
+    oldString,
+    newString,
     unifiedDiff: textContent ?? undefined,
   };
 }
@@ -4683,7 +4715,7 @@ function buildSearchAcpToolDetail(context: MapToolDetailContext): ToolCallDetail
     type: "search",
     query: readString(rawInput, ["query", "pattern"]) ?? snapshot.title,
     toolName: "search",
-    content: textContent ?? readString(rawOutput, ["content", "text"]),
+    content: textContent ?? readRawOutputText(snapshot.rawOutput, rawOutput, ["content", "text"]),
     filePaths: snapshot.locations?.map((location) => location.path),
   };
 }
@@ -4698,7 +4730,10 @@ function buildShellToolDetail(context: MapToolDetailContext): ToolCallDetail {
       readString(rawInput, ["command"]) ??
       snapshot.title,
     cwd: terminalContent?.cwd ?? readString(rawInput, ["cwd"]),
-    output: terminalContent?.output ?? textContent ?? readString(rawOutput, ["output", "text"]),
+    output:
+      terminalContent?.output ??
+      textContent ??
+      readRawOutputText(snapshot.rawOutput, rawOutput, ["output", "text"]),
     exitCode: terminalContent?.exitCode ?? readNumber(rawOutput, ["exitCode"]),
   };
 }
@@ -4709,7 +4744,9 @@ function buildFetchToolDetail(context: MapToolDetailContext): ToolCallDetail {
     type: "fetch",
     url: readString(rawInput, ["url"]) ?? snapshot.title,
     prompt: readString(rawInput, ["prompt"]),
-    result: textContent ?? readString(rawOutput, ["result", "text", "content"]),
+    result:
+      textContent ??
+      readRawOutputText(snapshot.rawOutput, rawOutput, ["result", "text", "content"]),
     code: readNumber(rawOutput, ["status", "code"]),
   };
 }
