@@ -17,7 +17,22 @@ const TOOL_DETAIL_ICON_NAMES: Record<ToolCallDetail["type"], ToolCallIcon> = {
   unknown: "wrench",
 };
 
-export function resolveToolCallIconName(toolName: string, detail?: ToolCallDetail): ToolCallIcon {
+const ACP_KIND_ICON_NAMES: Partial<Record<string, ToolCallIcon>> = {
+  execute: "square_terminal",
+  read: "eye",
+  edit: "pencil",
+  delete: "pencil",
+  move: "pencil",
+  search: "search",
+  fetch: "search",
+  think: "brain",
+};
+
+export function resolveToolCallIconName(
+  toolName: string,
+  detail?: ToolCallDetail,
+  metadata?: Record<string, unknown>,
+): ToolCallIcon {
   const lowerName = toolName.trim().toLowerCase();
 
   if (detail?.type === "plain_text" && detail.icon) {
@@ -36,6 +51,14 @@ export function resolveToolCallIconName(toolName: string, detail?: ToolCallDetai
   }
   if (lowerName === "task") {
     return "bot";
+  }
+
+  if (!detail || detail.type === "unknown") {
+    const kind = typeof metadata?.kind === "string" ? metadata.kind.trim().toLowerCase() : "";
+    const kindIcon = ACP_KIND_ICON_NAMES[kind];
+    if (kindIcon) {
+      return kindIcon;
+    }
   }
 
   if (detail) {

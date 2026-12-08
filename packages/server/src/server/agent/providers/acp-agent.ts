@@ -4554,8 +4554,7 @@ function mapToolSnapshotToTimeline(
   const status = mapToolStatus(snapshot.status);
   const detail = mapToolDetail(snapshot, terminals);
   const useTitleAsName =
-    (detail.type === "plain_text" && detail.label === undefined) ||
-    (detail.type === "unknown" && (!snapshot.kind || snapshot.kind === "other"));
+    (detail.type === "plain_text" && detail.label === undefined) || detail.type === "unknown";
   const name = useTitleAsName ? snapshot.title : (snapshot.kind ?? snapshot.title);
   const base = {
     type: "tool_call" as const,
@@ -4720,15 +4719,45 @@ function buildSearchAcpToolDetail(context: MapToolDetailContext): ToolCallDetail
   };
 }
 
+function hasMeaningfulRawInput(rawInput: unknown, depth = 0): boolean {
+  if (rawInput === undefined || rawInput === null || depth > 32) {
+    return false;
+  }
+  if (typeof rawInput === "string") {
+    return rawInput.trim().length > 0;
+  }
+  if (typeof rawInput === "number" || typeof rawInput === "boolean") {
+    return true;
+  }
+  if (Array.isArray(rawInput)) {
+    return rawInput.some((element) => hasMeaningfulRawInput(element, depth + 1));
+  }
+  if (typeof rawInput === "object") {
+    return Object.values(rawInput as Record<string, unknown>).some((value) =>
+      hasMeaningfulRawInput(value, depth + 1),
+    );
+  }
+  return true;
+}
+
 function buildShellToolDetail(context: MapToolDetailContext): ToolCallDetail {
   const { snapshot, textContent, terminalContent, rawInput, rawOutput } = context;
+  const structuredCommand =
+    terminalContent?.command ?? buildShellCommand(rawInput) ?? readString(rawInput, ["command"]);
+  if (
+    structuredCommand === undefined &&
+    !terminalContent &&
+    hasMeaningfulRawInput(snapshot.rawInput)
+  ) {
+    return {
+      type: "unknown",
+      input: snapshot.rawInput,
+      output: textContent ?? snapshot.rawOutput ?? null,
+    };
+  }
   return {
     type: "shell",
-    command:
-      terminalContent?.command ??
-      buildShellCommand(rawInput) ??
-      readString(rawInput, ["command"]) ??
-      snapshot.title,
+    command: structuredCommand ?? snapshot.title,
     cwd: terminalContent?.cwd ?? readString(rawInput, ["cwd"]),
     output:
       terminalContent?.output ??

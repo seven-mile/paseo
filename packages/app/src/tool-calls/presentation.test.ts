@@ -7,13 +7,18 @@ const fakeIcons = {
   bot: (() => null) as ToolCallPresentationIcon,
   brain: (() => null) as ToolCallPresentationIcon,
   eye: (() => null) as ToolCallPresentationIcon,
+  terminal: (() => null) as ToolCallPresentationIcon,
   wrench: (() => null) as ToolCallPresentationIcon,
 };
 
 function fakeResolveIcon(
   toolName: string,
   detail: ToolCallDetail | undefined,
+  metadata?: Record<string, unknown>,
 ): ToolCallPresentationIcon {
+  if ((!detail || detail.type === "unknown") && metadata?.kind === "execute") {
+    return fakeIcons.terminal;
+  }
   if (detail?.type === "plain_text" && detail.icon === "bot") {
     return fakeIcons.bot;
   }
@@ -152,4 +157,18 @@ it("shows the target agent title as context for Paseo agent tools", () => {
   });
   expect(presentation.displayName).toBe("Kill agent");
   expect(presentation.summary).toBe("Reviewer");
+});
+
+it("forwards metadata to resolveIcon so ACP execute unknown-detail calls keep the terminal icon", () => {
+  const presentation = buildToolCallPresentation({
+    toolName: "Bash: python3 - <<'PY'",
+    status: "completed",
+    error: null,
+    detail: { type: "unknown", input: { code: "print(1)" }, output: "1" },
+    metadata: { kind: "execute", title: "Bash: python3 - <<'PY'" },
+    resolveIcon: fakeResolveIcon,
+  });
+  expect(presentation.icon).toBe(fakeIcons.terminal);
+  expect(presentation.hasDetails).toBe(true);
+  expect(presentation.canOpenDetails).toBe(true);
 });
