@@ -4553,10 +4553,10 @@ function mapToolSnapshotToTimeline(
 ): ToolCallTimelineItem {
   const status = mapToolStatus(snapshot.status);
   const detail = mapToolDetail(snapshot, terminals);
-  const name =
-    detail.type === "plain_text" && detail.label === undefined
-      ? snapshot.title
-      : (snapshot.kind ?? snapshot.title);
+  const useTitleAsName =
+    (detail.type === "plain_text" && detail.label === undefined) ||
+    (detail.type === "unknown" && (!snapshot.kind || snapshot.kind === "other"));
+  const name = useTitleAsName ? snapshot.title : (snapshot.kind ?? snapshot.title);
   const base = {
     type: "tool_call" as const,
     callId: snapshot.toolCallId,

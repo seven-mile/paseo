@@ -6773,4 +6773,35 @@ describe("ACP tool call detail mapping", () => {
       },
     ]);
   });
+
+  test("uses snapshot.title instead of literal 'other' as display name for kind=other unknown tools", () => {
+    const items = replayToolUpdates([
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-mcp-1",
+        title: "Swarm message send",
+        kind: "other",
+        status: "completed",
+        rawInput: { to: "planner", body: "done" },
+        rawOutput: { delivered: true },
+      },
+    ]);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      type: "tool_call",
+      callId: "tc-mcp-1",
+      name: "Swarm message send",
+      status: "completed",
+      detail: {
+        type: "unknown",
+        input: { to: "planner", body: "done" },
+        output: { delivered: true },
+      },
+      metadata: {
+        kind: "other",
+        title: "Swarm message send",
+      },
+    });
+  });
 });
