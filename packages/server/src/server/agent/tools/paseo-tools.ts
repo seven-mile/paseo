@@ -1156,7 +1156,7 @@ async function createToolCatalog(
         "swarm_transcript_list",
         {
           description:
-            "List what a Swarm seat's agent said and did, newest first: its messages, reasoning, tool calls, and errors. Long entries are truncated to a preview and marked truncated=true with totalChars; pass an item's entryId to swarm_transcript_read to read it (or a tool call's details) in full. Omit seat for your own, and occupant for the seat's current agent; pass an occupant number to read an earlier agent of the seat. Planners read any seat; others read their own and the seats under them.",
+            "List what a Swarm seat's agent said and did, newest first: its messages, reasoning, tool calls, and errors. Long entries are truncated to a 4,000-character preview and marked truncated=true with totalChars (the length of the retained timeline representation); reuse the returned seat, occupant, and item entryId with swarm_transcript_read to read the retained entry or tool-call detail. Omit seat for your own, and occupant for the seat's current agent; pass an occupant number to read an earlier agent of the seat. Planners read any seat; others read their own and the seats under them.",
           inputSchema: {
             ...pageInput,
             seat: z.string().optional(),
@@ -1198,7 +1198,7 @@ async function createToolCatalog(
         "swarm_transcript_read",
         {
           description:
-            "Read one Swarm transcript entry in full using its entryId from swarm_transcript_list (including long messages, reasoning, or a tool call's full detail). For very large entries, use offset and maxChars (default 32000, max 100000) to page through the text with nextOffset. Same seat, occupant, and visibility rules as swarm_transcript_list.",
+            "Read the retained Paseo timeline representation of one Swarm transcript entry using the seat, occupant, and entryId returned by swarm_transcript_list (including long messages, reasoning, or tool-call detail). Underlying timeline storage caps individual items (64 Ki-units for tool calls, 256 Ki-units for other items); timelineTruncated=true indicates an upstream truncation marker is present (array clipping may also occur without a marker), while hasMore/nextOffset page through the retained text with offset and maxChars (default 32000, max 100000). Offset pagination is not a snapshot of a still-streaming live entry; concatenating pages is reliable only for completed entries. Same seat, occupant, and visibility rules as swarm_transcript_list.",
           inputSchema: {
             entryId: z.string().min(1),
             seat: z.string().optional(),

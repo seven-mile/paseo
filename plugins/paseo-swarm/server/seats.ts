@@ -871,15 +871,19 @@ export interface SeatHistoryEntryDetail {
   type: string;
   text: string;
   offset: number;
-  totalChars: number;
-  truncated: boolean;
+  retainedChars: number;
+  hasMore: boolean;
   nextOffset: number | null;
+  timelineTruncated: boolean;
 }
 
 const HISTORY_TEXT_LIMIT = 4000;
 const HISTORY_ENTRY_DEFAULT_MAX_CHARS = 32_000;
 const HISTORY_ENTRY_MAX_CHARS = 100_000;
 const HISTORY_ENTRY_LOOKUP_WINDOW = 16;
+// Matches markers inserted by Paseo's underlying timeline content limiter
+// (`…[truncated 123.4 KB]` for clipped strings, `…[truncated]` for clipped depth).
+const TIMELINE_TRUNCATION_MARKER_RE = /…\[truncated(?: [0-9.]+ (?:B|KB|MB))?\]/;
 
 function entryText(item: { type: string } & Record<string, unknown>): string {
   switch (item.type) {
@@ -895,6 +899,20 @@ function entryText(item: { type: string } & Record<string, unknown>): string {
     default:
       return "";
   }
+}
+
+function hasTimelineTruncationMarker(value: unknown, depth = 0): boolean {
+  if (depth > 32 || value === null || value === undefined) return false;
+  if (typeof value === "string") return TIMELINE_TRUNCATION_MARKER_RE.test(value);
+  if (Array.isArray(value)) {
+    return value.some((element) => hasTimelineTruncationMarker(element, depth + 1));
+  }
+  if (typeof value === "object") {
+    return Object.values(value as Record<string, unknown>).some((child) =>
+      hasTimelineTruncationMarker(child, depth + 1),
+    );
+  }
+  return false;
 }
 
 function entryFullText(item: { type: string } & Record<string, unknown>): string {
@@ -1037,8 +1055,29 @@ export async function readSeatHistory(
   };
 }
 
-// Reads one transcript entry in full (with optional character slicing for very large entries),
-// using the entryId returned by readSeatHistory.
+function pageEpoch(page: Record<string, unknown>): string | null {
+  if (typeof page.epoch === "string") return page.epoch;
+  const startCursor = page.startCursor as { epoch?: unknown } | null | undefined;
+  if (startCursor && typeof startCursor.epoch === "string") return startCursor.epoch;
+  return null;
+}
+
+function assertPageMatchesEpoch(
+  page: Record<string, unknown>,
+  targetEpoch: string,
+  entryId: string,
+  seatLabel: string,
+): void {
+  const actualEpoch = pageEpoch(page);
+  if (page.staleCursor === true || (actualEpoch !== null && actualEpoch !== targetEpoch)) {
+    throw new Error(
+      `Stale transcript entry ${entryId} for seat ${seatLabel} (timeline epoch changed; list again with swarm_transcript_list)`,
+    );
+  }
+}
+
+// Reads the retained Paseo timeline representation of one transcript entry (with optional
+// character slicing), using the seat, occupant, and entryId returned by readSeatHistory.
 export async function readSeatHistoryEntry(
   input: {
     swarmId?: string;
@@ -1052,6 +1091,7 @@ export async function readSeatHistoryEntry(
   context: SeatContext,
 ): Promise<SeatHistoryEntryDetail> {
   const { seat, occupant } = resolveSeatHistoryOccupant(input);
+  const seatLabel = agentQualifiedName(seat);
   const target = parseEntryId(input.entryId);
   const timeline = context.paseo.agents.ref(occupant.paseoAgentId).timeline;
 
@@ -1072,6 +1112,12 @@ export async function readSeatHistoryEntry(
     cursor: { epoch: target.epoch, seq: target.seqEnd + 1 },
     limit: HISTORY_ENTRY_LOOKUP_WINDOW,
   });
+  assertPageMatchesEpoch(
+    beforePage as unknown as Record<string, unknown>,
+    target.epoch,
+    input.entryId,
+    seatLabel,
+  );
   matched = findTarget(beforePage.entries as unknown as ReadonlyArray<Record<string, unknown>>);
 
   if (!matched) {
@@ -1083,13 +1129,17 @@ export async function readSeatHistoryEntry(
             limit: HISTORY_ENTRY_LOOKUP_WINDOW,
           })
         : await timeline.refetch({ direction: "tail", limit: 0 });
+    assertPageMatchesEpoch(
+      fallbackPage as unknown as Record<string, unknown>,
+      target.epoch,
+      input.entryId,
+      seatLabel,
+    );
     matched = findTarget(fallbackPage.entries as unknown as ReadonlyArray<Record<string, unknown>>);
   }
 
   if (!matched) {
-    throw new Error(
-      `Unknown transcript entry ${input.entryId} for seat ${agentQualifiedName(seat)}`,
-    );
+    throw new Error(`Unknown transcript entry ${input.entryId} for seat ${seatLabel}`);
   }
 
   const item = matched.item as { type: string } & Record<string, unknown>;
@@ -1101,18 +1151,20 @@ export async function readSeatHistoryEntry(
   );
   const text = full.slice(offset, offset + maxChars);
   const nextPos = offset + text.length;
-  const truncated = nextPos < full.length;
+  const hasMore = nextPos < full.length;
+  const timelineTruncated = hasTimelineTruncationMarker(item);
 
   return {
-    seat: agentQualifiedName(seat),
+    seat: seatLabel,
     occupant: occupant.number,
     paseoAgentId: occupant.paseoAgentId,
     entryId: input.entryId,
     type: item.type,
     text,
     offset,
-    totalChars: full.length,
-    truncated,
-    nextOffset: truncated ? nextPos : null,
+    retainedChars: full.length,
+    hasMore,
+    nextOffset: hasMore ? nextPos : null,
+    timelineTruncated,
   };
 }

@@ -1513,9 +1513,10 @@ describe("Swarm MCP coordination", () => {
       type: "assistant_message",
       text: "Full report body",
       offset: 0,
-      totalChars: 16,
-      truncated: false,
+      retainedChars: 16,
+      hasMore: false,
       nextOffset: null,
+      timelineTruncated: false,
     };
     const { server, invokePlugin } = await swarmServer(
       "worker-agent",

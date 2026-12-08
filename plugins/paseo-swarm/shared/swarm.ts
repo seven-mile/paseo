@@ -653,9 +653,10 @@ export const seatHistoryEntryReadRpc = defineRpc({
     type: z.string(),
     text: z.string(),
     offset: z.number().int().nonnegative(),
-    totalChars: z.number().int().nonnegative(),
-    truncated: z.boolean(),
+    retainedChars: z.number().int().nonnegative(),
+    hasMore: z.boolean(),
     nextOffset: z.number().int().positive().nullable(),
+    timelineTruncated: z.boolean(),
   }),
 });
 
