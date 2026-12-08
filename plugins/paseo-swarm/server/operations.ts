@@ -16,6 +16,7 @@ import {
   findSeat,
   listSeats,
   readSeatHistory,
+  readSeatHistoryEntry,
   resetSeats,
   seatOfAgent,
   seatView,
@@ -78,6 +79,7 @@ import {
   pwaRolesReadRpc,
   mailboxReadRpc,
   refreshPromptRpc,
+  seatHistoryEntryReadRpc,
   seatHistoryReadRpc,
   seatListRpc,
   seatResetRpc,
@@ -935,6 +937,9 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
     return { seat: seatView(store.read().agents.find((candidate) => candidate.id === seat.id)!) };
   });
   server.handle(seatHistoryReadRpc, async (input, context) => readSeatHistory(input, context));
+  server.handle(seatHistoryEntryReadRpc, async (input, context) =>
+    readSeatHistoryEntry(input, context),
+  );
 
   server.handle(mailboxReadRpc, async (input: RpcInput<typeof mailboxReadRpc>, context) => {
     await flushMailbox(context);

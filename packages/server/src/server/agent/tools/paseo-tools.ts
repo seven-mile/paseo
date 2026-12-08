@@ -1156,7 +1156,7 @@ async function createToolCatalog(
         "swarm_transcript_list",
         {
           description:
-            "List what a Swarm seat's agent said and did, newest first: its messages, reasoning, tool calls, and errors. Omit seat for your own, and occupant for the seat's current agent; pass an occupant number to read an earlier agent of the seat. Planners read any seat; others read their own and the seats under them.",
+            "List what a Swarm seat's agent said and did, newest first: its messages, reasoning, tool calls, and errors. Long entries are truncated to a 4,000-character preview and marked truncated=true with totalChars (the length of the retained timeline representation); reuse the returned seat, occupant, and item entryId with swarm_transcript_read to read the retained entry or tool-call detail. Omit seat for your own, and occupant for the seat's current agent; pass an occupant number to read an earlier agent of the seat. Planners read any seat; others read their own and the seats under them.",
           inputSchema: {
             ...pageInput,
             seat: z.string().optional(),
@@ -1176,7 +1176,13 @@ async function createToolCatalog(
           })) as {
             seat: string;
             occupant: number;
-            entries: Array<{ type: string; text: string }>;
+            entries: Array<{
+              entryId: string;
+              type: string;
+              text: string;
+              truncated: boolean;
+              totalChars: number;
+            }>;
             nextBefore: string | null;
           };
           return swarmResult({
@@ -1186,6 +1192,34 @@ async function createToolCatalog(
             total: null,
             nextCursor: history.nextBefore,
           });
+        },
+      );
+      registerTool(
+        "swarm_transcript_read",
+        {
+          description:
+            "Read the retained Paseo timeline representation of one Swarm transcript entry using the seat, occupant, and entryId returned by swarm_transcript_list (including long messages, reasoning, or tool-call detail). Underlying timeline storage caps individual items (64 Ki-units for tool calls, 256 Ki-units for other items); timelineTruncated=true indicates an upstream truncation marker is present (array clipping may also occur without a marker), while hasMore/nextOffset page through the retained text with offset and maxChars (default 32000, max 100000). Offset pagination is not a snapshot of a still-streaming live entry; concatenating pages is reliable only for completed entries. Same seat, occupant, and visibility rules as swarm_transcript_list.",
+          inputSchema: {
+            entryId: z.string().min(1),
+            seat: z.string().optional(),
+            occupant: z.number().int().positive().optional(),
+            offset: z.number().int().nonnegative().optional(),
+            maxChars: z.number().int().positive().max(100_000).optional(),
+          },
+        },
+        async (input) => {
+          const { seats, actor, name, swarmScope } = await readSwarm();
+          const seat = input.seat ? seatName(resolveSeat(seats, input.seat, actor)) : name;
+          const detail = await invokePlugin("paseo-swarm", "swarm.seat.history.entry.read", {
+            ...swarmScope,
+            seat,
+            actorName: name,
+            entryId: input.entryId,
+            ...(input.occupant ? { occupant: input.occupant } : {}),
+            ...(input.offset !== undefined ? { offset: input.offset } : {}),
+            ...(input.maxChars !== undefined ? { maxChars: input.maxChars } : {}),
+          });
+          return swarmResult(detail);
         },
       );
       registerTool(

@@ -1464,7 +1464,15 @@ describe("Swarm MCP coordination", () => {
       seat: "planner.supervisor.scout",
       occupant: 2,
       paseoAgentId: "worker-agent",
-      entries: [{ type: "assistant_message", text: "Done" }],
+      entries: [
+        {
+          entryId: "1-1@e",
+          type: "assistant_message",
+          text: "Done",
+          truncated: false,
+          totalChars: 4,
+        },
+      ],
       nextBefore: "older",
     };
     const { server, invokePlugin } = await swarmServer(
@@ -1491,6 +1499,45 @@ describe("Swarm MCP coordination", () => {
         total: null,
         nextCursor: "older",
       });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("reads one transcript entry in full via swarm_transcript_read", async () => {
+    const detail = {
+      seat: "planner.supervisor.scout",
+      occupant: 2,
+      paseoAgentId: "worker-agent",
+      entryId: "2-2@e",
+      type: "assistant_message",
+      text: "Full report body",
+      offset: 0,
+      retainedChars: 16,
+      hasMore: false,
+      nextOffset: null,
+      timelineTruncated: false,
+    };
+    const { server, invokePlugin } = await swarmServer(
+      "worker-agent",
+      [seat("planner.supervisor.scout", "worker", "worker-agent")],
+      () => detail,
+    );
+    try {
+      const result = await invokeToolWithParsedInput(
+        registeredTool(server, "swarm_transcript_read"),
+        { entryId: "2-2@e", occupant: 2, offset: 0, maxChars: 16_000 },
+      );
+      expect(invokePlugin).toHaveBeenCalledWith("paseo-swarm", "swarm.seat.history.entry.read", {
+        swarmId: "swarm",
+        seat: "planner.supervisor.scout",
+        actorName: "planner.supervisor.scout",
+        entryId: "2-2@e",
+        occupant: 2,
+        offset: 0,
+        maxChars: 16_000,
+      });
+      expect(result.structuredContent).toEqual(detail);
     } finally {
       await server.close();
     }
