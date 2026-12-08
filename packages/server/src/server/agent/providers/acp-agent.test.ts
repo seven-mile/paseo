@@ -6825,9 +6825,18 @@ describe("ACP tool call detail mapping", () => {
         status: "completed",
         rawOutput: "ok",
       },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-exec-null-only",
+        title: "Run null input",
+        kind: "execute",
+        status: "completed",
+        rawInput: { code: null, nested: { note: "   " } },
+        rawOutput: "done",
+      },
     ]);
 
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
     expect(items[0]).toMatchObject({
       type: "tool_call",
       callId: "tc-exec-nonstandard",
@@ -6851,6 +6860,16 @@ describe("ACP tool call detail mapping", () => {
         type: "shell",
         command: "Run check",
         output: "ok",
+      },
+    });
+    expect(items[2]).toMatchObject({
+      type: "tool_call",
+      callId: "tc-exec-null-only",
+      status: "completed",
+      detail: {
+        type: "shell",
+        command: "Run null input",
+        output: "done",
       },
     });
   });

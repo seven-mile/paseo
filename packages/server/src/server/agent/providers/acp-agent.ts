@@ -4719,18 +4719,23 @@ function buildSearchAcpToolDetail(context: MapToolDetailContext): ToolCallDetail
   };
 }
 
-function hasNonEmptyRawInput(rawInput: unknown): boolean {
-  if (rawInput === undefined || rawInput === null) {
+function hasMeaningfulRawInput(rawInput: unknown, depth = 0): boolean {
+  if (rawInput === undefined || rawInput === null || depth > 32) {
     return false;
   }
   if (typeof rawInput === "string") {
     return rawInput.trim().length > 0;
   }
+  if (typeof rawInput === "number" || typeof rawInput === "boolean") {
+    return true;
+  }
   if (Array.isArray(rawInput)) {
-    return rawInput.length > 0;
+    return rawInput.some((element) => hasMeaningfulRawInput(element, depth + 1));
   }
   if (typeof rawInput === "object") {
-    return Object.keys(rawInput as Record<string, unknown>).length > 0;
+    return Object.values(rawInput as Record<string, unknown>).some((value) =>
+      hasMeaningfulRawInput(value, depth + 1),
+    );
   }
   return true;
 }
@@ -4742,7 +4747,7 @@ function buildShellToolDetail(context: MapToolDetailContext): ToolCallDetail {
   if (
     structuredCommand === undefined &&
     !terminalContent &&
-    hasNonEmptyRawInput(snapshot.rawInput)
+    hasMeaningfulRawInput(snapshot.rawInput)
   ) {
     return {
       type: "unknown",

@@ -59,4 +59,21 @@ describe("resolveToolCallIconName", () => {
       resolveToolCallIconName("agent_finished", { type: "plain_text", text: "Done.", icon: "bot" }),
     ).toBe("bot");
   });
+
+  it("uses ACP metadata.kind icon when an execute tool falls back to unknown detail", () => {
+    expect(
+      resolveToolCallIconName(
+        "Bash: python3 - <<'PY'",
+        { type: "unknown", input: { code: "print(1)" }, output: "1" },
+        { kind: "execute", title: "Bash: python3 - <<'PY'" },
+      ),
+    ).toBe("square_terminal");
+    expect(
+      resolveToolCallIconName(
+        "Custom tool",
+        { type: "unknown", input: { value: 1 }, output: null },
+        { kind: "other" },
+      ),
+    ).toBe("wrench");
+  });
 });
