@@ -6804,4 +6804,54 @@ describe("ACP tool call detail mapping", () => {
       },
     });
   });
+
+  test("falls back to unknown detail preserving full rawInput for execute tools without a structured command", () => {
+    const multilineScript = "python3 - <<'PY'\nprint('line 1')\nprint('line 2')\nPY";
+    const items = replayToolUpdates([
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-exec-nonstandard",
+        title: "Bash: python3 - <<'PY'",
+        kind: "execute",
+        status: "completed",
+        rawInput: { code: multilineScript, workdir: "/tmp/project" },
+        rawOutput: "line 1\nline 2",
+      },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-exec-no-input",
+        title: "Run check",
+        kind: "execute",
+        status: "completed",
+        rawOutput: "ok",
+      },
+    ]);
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      type: "tool_call",
+      callId: "tc-exec-nonstandard",
+      name: "Bash: python3 - <<'PY'",
+      status: "completed",
+      detail: {
+        type: "unknown",
+        input: { code: multilineScript, workdir: "/tmp/project" },
+        output: "line 1\nline 2",
+      },
+      metadata: {
+        kind: "execute",
+        title: "Bash: python3 - <<'PY'",
+      },
+    });
+    expect(items[1]).toMatchObject({
+      type: "tool_call",
+      callId: "tc-exec-no-input",
+      status: "completed",
+      detail: {
+        type: "shell",
+        command: "Run check",
+        output: "ok",
+      },
+    });
+  });
 });
