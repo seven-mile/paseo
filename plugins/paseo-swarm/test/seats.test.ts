@@ -19,6 +19,7 @@ import { bootConfig, planSeat, settingsLostOnProviderChange } from "../server/se
 import {
   appendActivityRpc,
   createTaskRpc,
+  seatHistoryEntryReadRpc,
   seatHistoryReadRpc,
   seatListRpc,
   seatResetRpc,
@@ -153,12 +154,28 @@ function fakePaseo() {
             },
             timeline: {
               async refetch(input: { direction: string; cursor?: { seq: number }; limit: number }) {
-                const end = input.cursor ? input.cursor.seq : timeline.length;
-                const start = Math.max(0, end - input.limit);
+                if (input.direction === "after") {
+                  const minSeq = (input.cursor?.seq ?? -1) + 1;
+                  const matched = timeline.filter((entry) => entry.seq >= minSeq);
+                  const entries = input.limit > 0 ? matched.slice(0, input.limit) : matched;
+                  return {
+                    epoch: "e",
+                    entries,
+                    hasOlder: minSeq > 0,
+                    startCursor: entries[0] ? { epoch: "e", seq: entries[0].seq } : null,
+                  };
+                }
+                const matching =
+                  input.direction === "before" && input.cursor
+                    ? timeline.filter((entry) => entry.seq < input.cursor!.seq)
+                    : timeline;
+                const start = input.limit > 0 ? Math.max(0, matching.length - input.limit) : 0;
+                const entries = matching.slice(start);
                 return {
-                  entries: timeline.slice(start, end),
+                  epoch: "e",
+                  entries,
                   hasOlder: start > 0,
-                  startCursor: start > 0 ? { epoch: "e", seq: start } : null,
+                  startCursor: start > 0 && entries[0] ? { epoch: "e", seq: entries[0].seq } : null,
                 };
               },
             },
@@ -1038,4 +1055,128 @@ test("Activities record which agent in the seat wrote them", async (t) => {
     fake.context,
   );
   assert.equal(activity.actorOccupant, 1);
+});
+
+test("readSeatHistory exposes entryId/truncation metadata and readSeatHistoryEntry reads full & sliced text", async (t) => {
+  const { call } = setup(t);
+  const fake = fakePaseo();
+  await seed(fake, [supervisor, worker]);
+  const longText = `${"A".repeat(4500)}END_MARKER`;
+  fake.timeline.push(
+    {
+      seq: 1,
+      item: {
+        type: "tool_call",
+        name: "shell",
+        status: "completed",
+        detail: { type: "shell", command: "echo hi", output: "hi" },
+      },
+    },
+    { seq: 2, item: { type: "assistant_message", text: longText } },
+  );
+
+  interface HistorySummary {
+    entries: Array<{
+      entryId: string;
+      type: string;
+      text: string;
+      truncated: boolean;
+      totalChars: number;
+    }>;
+  }
+  interface HistoryEntryDetail {
+    entryId: string;
+    type: string;
+    text: string;
+    offset: number;
+    totalChars: number;
+    truncated: boolean;
+    nextOffset: number | null;
+  }
+
+  const listed = await call<HistorySummary>(
+    seatHistoryReadRpc,
+    { seat: "lead.dev", actorName: "lead", limit: 10 },
+    fake.context,
+  );
+  assert.equal(listed.entries.length, 2);
+
+  // Newest first: assistant_message at index 0, tool_call at index 1.
+  const msgSummary = listed.entries[0]!;
+  assert.equal(msgSummary.type, "assistant_message");
+  assert.equal(msgSummary.truncated, true);
+  assert.equal(msgSummary.totalChars, longText.length);
+  assert.ok(msgSummary.text.endsWith("… [truncated]"));
+
+  const fullMsg = await call<HistoryEntryDetail>(
+    seatHistoryEntryReadRpc,
+    { seat: "lead.dev", actorName: "lead", entryId: msgSummary.entryId },
+    fake.context,
+  );
+  assert.equal(fullMsg.text, longText);
+  assert.equal(fullMsg.truncated, false);
+  assert.equal(fullMsg.nextOffset, null);
+
+  // Offset / maxChars pagination
+  const part1 = await call<HistoryEntryDetail>(
+    seatHistoryEntryReadRpc,
+    {
+      seat: "lead.dev",
+      actorName: "lead",
+      entryId: msgSummary.entryId,
+      offset: 0,
+      maxChars: 2000,
+    },
+    fake.context,
+  );
+  assert.equal(part1.text.length, 2000);
+  assert.equal(part1.truncated, true);
+  assert.equal(part1.nextOffset, 2000);
+
+  const part2 = await call<HistoryEntryDetail>(
+    seatHistoryEntryReadRpc,
+    {
+      seat: "lead.dev",
+      actorName: "lead",
+      entryId: msgSummary.entryId,
+      offset: part1.nextOffset!,
+      maxChars: 5000,
+    },
+    fake.context,
+  );
+  assert.equal(part1.text + part2.text, longText);
+  assert.equal(part2.truncated, false);
+  assert.equal(part2.nextOffset, null);
+
+  // Tool call summary is marked truncated when detail exists; read returns full detail.
+  const toolSummary = listed.entries[1]!;
+  assert.equal(toolSummary.type, "tool_call");
+  assert.equal(toolSummary.truncated, true);
+  const toolFull = await call<HistoryEntryDetail>(
+    seatHistoryEntryReadRpc,
+    { seat: "lead.dev", actorName: "lead", entryId: toolSummary.entryId },
+    fake.context,
+  );
+  assert.ok(toolFull.text.includes("shell (completed)"));
+  assert.ok(toolFull.text.includes("echo hi"));
+
+  // Visibility check enforced on readSeatHistoryEntry too.
+  await assert.rejects(
+    call(
+      seatHistoryEntryReadRpc,
+      { seat: "lead", actorName: "lead.dev", entryId: msgSummary.entryId },
+      fake.context,
+    ),
+    /cannot read the history of seat lead/,
+  );
+
+  // Unknown entryId fails cleanly.
+  await assert.rejects(
+    call(
+      seatHistoryEntryReadRpc,
+      { seat: "lead.dev", actorName: "lead", entryId: "999-999@e" },
+      fake.context,
+    ),
+    /Unknown transcript entry/,
+  );
 });

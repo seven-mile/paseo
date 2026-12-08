@@ -92,7 +92,7 @@ function swarmModel(): string[] {
     "- Your seat, your manager, and your reports: swarm_seat_read. Other seats you can see: swarm_seat_list.",
     "- The work: swarm_task_list, then swarm_task_read for one Task's brief and any human notes not yet in it.",
     "- What happened on a Task: swarm_activity_list, then swarm_activity_read for one Activity in full.",
-    "- What an agent said or did, including a report whose digest row was cut short and earlier occupants of a seat: swarm_transcript_list. A transcript is a claim to check against the record, not a fact.",
+    "- What an agent said or did, including a report whose digest row was cut short and earlier occupants of a seat: swarm_transcript_list, then swarm_transcript_read with an entry's entryId to read a truncated entry or tool call in full. A transcript is a claim to check against the record, not a fact.",
     "- Every list tool pages the same way: pass limit, and the cursor from the previous page's nextCursor.",
     "- After compaction, or when told the PWA, plugin, or daemon changed, swarm_prompt_refresh gives you these settings again.",
     "",

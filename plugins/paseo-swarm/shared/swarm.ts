@@ -603,6 +603,14 @@ export const seatRetireRpc = defineRpc({
   output: z.object({ seat: seatSchema }),
 });
 
+export const seatHistoryEntrySchema = z.object({
+  entryId: z.string(),
+  type: z.string(),
+  text: z.string(),
+  truncated: z.boolean(),
+  totalChars: z.number().int().nonnegative(),
+});
+
 export const seatHistoryReadRpc = defineRpc({
   name: "swarm.seat.history.read",
   input: z.object({
@@ -619,8 +627,35 @@ export const seatHistoryReadRpc = defineRpc({
     seat: z.string(),
     occupant: z.number().int().positive(),
     paseoAgentId: z.string(),
-    entries: z.array(z.object({ type: z.string(), text: z.string() })),
+    entries: z.array(seatHistoryEntrySchema),
     nextBefore: z.string().nullable(),
+  }),
+});
+
+export const seatHistoryEntryReadRpc = defineRpc({
+  name: "swarm.seat.history.entry.read",
+  input: z.object({
+    swarmId: z.string().min(1).optional(),
+    seat: z.string().min(1),
+    // Set when an agent reads: planners read any seat, others their own and the seats under them.
+    actorName: z.string().min(1).optional(),
+    // An occupant number; defaults to the current occupant.
+    occupant: z.number().int().positive().optional(),
+    entryId: z.string().min(1),
+    offset: z.number().int().nonnegative().default(0),
+    maxChars: z.number().int().positive().max(100_000).default(32_000),
+  }),
+  output: z.object({
+    seat: z.string(),
+    occupant: z.number().int().positive(),
+    paseoAgentId: z.string(),
+    entryId: z.string(),
+    type: z.string(),
+    text: z.string(),
+    offset: z.number().int().nonnegative(),
+    totalChars: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+    nextOffset: z.number().int().positive().nullable(),
   }),
 });
 
