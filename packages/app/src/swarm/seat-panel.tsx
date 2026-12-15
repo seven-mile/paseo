@@ -2,16 +2,14 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import {
-  Armchair,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Inbox,
-  Paperclip,
-  SquareArrowOutUpRight,
-  X,
-} from "lucide-react-native";
+import Armchair from "lucide-react-native/icons/armchair";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronUp from "lucide-react-native/icons/chevron-up";
+import Clock from "lucide-react-native/icons/clock";
+import Inbox from "lucide-react-native/icons/inbox";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import SquareArrowOutUpRight from "lucide-react-native/icons/square-arrow-out-up-right";
+import X from "lucide-react-native/icons/x";
 import { useShallow } from "zustand/shallow";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
@@ -31,8 +29,8 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { isNative } from "@/constants/platform";
 import { KeyboardTranslateView } from "@/keyboard/shift";
 import { AgentChatRouteProvider, type AgentChatRoute } from "@/panels/agent-chat-route";
-import { AgentPanelContent } from "@/panels/agent-panel";
-import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
+import { AgentPanelContent, type ConversationSurface } from "@/panels/agent-panel";
+import { useOptionalPaneContext, usePaneContext, usePaneFocus } from "@/panels/pane-context";
 import { definePanel, type PanelDescriptor } from "@/panels/panel-registry";
 import { RetainedChatContent } from "@/panels/retained-chat-content";
 import { useInstalledPlugin } from "@/plugins/registry";
@@ -135,6 +133,18 @@ function useSeatCc(plugin: InstalledPlugin, seat: SwarmSeat) {
   return { supported, cc, defaultCc, remove, restore };
 }
 
+// The standalone seat screen has no pane; it shows only the empty seat until the seat has a
+// workspace, then moves to the seat's tab there.
+function useSeatSurface(): ConversationSurface | null {
+  const pane = useOptionalPaneContext();
+  const tabId = pane?.tabId ?? null;
+  const host = pane?.host ?? null;
+  return useMemo<ConversationSurface | null>(
+    () => (tabId && host ? { kind: "pane", id: tabId, host } : null),
+    [host, tabId],
+  );
+}
+
 function SeatConversationContent({
   plugin,
   seat,
@@ -152,6 +162,7 @@ function SeatConversationContent({
 }) {
   const { t } = useTranslation();
   const active = useRetainedPanelActive();
+  const surface = useSeatSurface();
   const occupants = useMemo(() => seatOccupants(seat), [seat]);
   const currentAgentId = seatConversationAgentId(seat);
   const [viewedAgentId, setViewedAgentId] = useState<string | null>(null);
@@ -256,7 +267,7 @@ function SeatConversationContent({
         workspaceId={resultsWorkspaceId}
         deliveries={deliveries}
       />
-      {shownAgentId && shownTarget && workspaceId ? (
+      {shownAgentId && shownTarget && workspaceId && surface ? (
         <AgentChatRouteProvider value={route}>
           <RetainedChatContent>
             <AgentPanelContent
@@ -264,6 +275,7 @@ function SeatConversationContent({
               serverId={plugin.serverId}
               workspaceId={workspaceId}
               target={shownTarget}
+              surface={surface}
               isPaneFocused={isPaneFocused}
               onOpenWorkspaceFile={onOpenWorkspaceFile}
             />
@@ -813,6 +825,7 @@ function EmptySeat({
             attachments={draft.attachments}
             onChangeAttachments={draft.setAttachments}
             cwd=""
+            getDraftRevision={draft.getRevision}
             clearDraft={draft.clear}
             aboveInput={aboveInput}
             autoFocus
@@ -904,8 +917,13 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: theme.colors.border,
   },
+  // The seat name keeps its width ahead of the occupant label on a narrow screen; the occupant
+  // trigger shrinks first.
   headerTitle: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: "auto",
+    maxWidth: "60%",
     minWidth: 0,
   },
   seatName: {
@@ -922,6 +940,7 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     flexShrink: 1,
+    minWidth: 0,
     maxWidth: "50%",
     minHeight: CONTROL_HEIGHTS.sm,
     gap: theme.spacing[1],

@@ -8,6 +8,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AgentAttachment } from "@getpaseo/protocol/messages";
+import {
+  ActionRegistryProvider,
+  createActionRegistry,
+  createActionScopeStore,
+} from "../../src/actions";
 import { UserMessage } from "../../src/components/message";
 import { ToastApiProvider } from "../../src/contexts/toast-api-context";
 import { i18n } from "../../src/i18n/i18next";
@@ -31,6 +36,9 @@ const messageId = "mounted-envelope-message";
 const frameStyle = { width: 390 };
 const rowDataSet = { messageId };
 const queryClient = new QueryClient();
+// The attachment lightbox registers an overlay scope, so the message needs action registries.
+const actionScopes = createActionScopeStore();
+const actions = createActionRegistry({ scopes: actionScopes });
 const toastCalls: unknown[][] = [];
 const toastErrors: unknown[][] = [];
 
@@ -67,18 +75,20 @@ function UserMessageFixture() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <ToastApiProvider api={toast}>
-          <View style={frameStyle} dataSet={rowDataSet}>
-            <UserMessage
-              itemId={messageId}
-              messageId={messageId}
-              message={original}
-              attachments={attachments}
-              timestamp={timestamp}
-              client={null}
-            />
-          </View>
-        </ToastApiProvider>
+        <ActionRegistryProvider actions={actions} scopes={actionScopes}>
+          <ToastApiProvider api={toast}>
+            <View style={frameStyle} dataSet={rowDataSet}>
+              <UserMessage
+                itemId={messageId}
+                messageId={messageId}
+                message={original}
+                attachments={attachments}
+                timestamp={timestamp}
+                client={null}
+              />
+            </View>
+          </ToastApiProvider>
+        </ActionRegistryProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

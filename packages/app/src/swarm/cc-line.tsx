@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import { X } from "lucide-react-native";
+import X from "lucide-react-native/icons/x";
 import { Button } from "@/components/ui/button";
 
 // Who a person's Swarm message goes to: the recipient answers it, and each Cc seat is informed.

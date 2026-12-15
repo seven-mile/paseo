@@ -4,7 +4,14 @@ import { deriveWorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibilit
 import { agentsShownOnlyBySeatTab, seatIdOfAgent } from "./seat-labels";
 
 function agent(id: string, labels: Record<string, string> = {}): Agent {
-  return { id, workspaceId: "ws-1", parentAgentId: null, archivedAt: null, labels } as Agent;
+  return {
+    id,
+    workspaceId: "ws-1",
+    parentAgentId: null,
+    archivedAt: null,
+    createdAt: new Date(0),
+    labels,
+  } as Agent;
 }
 
 describe("seat labels", () => {

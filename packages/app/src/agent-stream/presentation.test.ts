@@ -69,7 +69,11 @@ function installProbe(
       return function() {};
     } };
   })`;
-  const evaluated = runPluginClientBundle("probe-plugin", clientBundle, runtime);
+  const evaluated = runPluginClientBundle(
+    { serverId: "test-host", pluginId: "probe-plugin" },
+    clientBundle,
+    runtime,
+  );
   return {
     ...evaluated,
     serverId: "host-1",
@@ -333,7 +337,7 @@ describe("stream presentation through installed plugins", () => {
     const source = harness.source();
     const live = source.head[0];
     if (live?.kind !== "assistant_message") throw new Error("Expected a live assistant message");
-    const canonical = { ...live, timelineCursor: { epoch: "epoch-1", seq: 42 } };
+    const canonical = { ...live, timelineCursor: { epoch: "epoch-1", seq: 42, anchorSeq: 42 } };
     const present = createStreamPresentation();
     present({ ...presentationOptions, tail: [], head: [live], transform: undefined });
     const repointed = rows(
@@ -343,7 +347,7 @@ describe("stream presentation through installed plugins", () => {
       {
         id: streamed[0]!.id,
         text: "Streamed answer",
-        timelineCursor: { epoch: "epoch-1", seq: 42 },
+        timelineCursor: { epoch: "epoch-1", seq: 42, anchorSeq: 42 },
       },
     ]);
   });
@@ -530,7 +534,7 @@ describe("timeline presentation", () => {
         messageId: "provider-message",
         clientMessageId: "client-message",
         turnId: "turn-1",
-        timelineCursor: { epoch: "epoch", seq: 12 },
+        timelineCursor: { epoch: "epoch", seq: 12, anchorSeq: 12 },
       });
       const presentMessage = () =>
         present({
@@ -659,6 +663,9 @@ it("keeps streaming replies native, then folds work without losing manual expans
   const present = createStreamPresentation();
   const live = present({ ...input, tail: work, head: [reply], isTurnActive: true });
   expect(rows(live).map((item) => item.id)).toEqual(["prompt", "tool-one", "reply"]);
+  expect(live.turns.nestedItemIds.size).toBe(0);
+  expect(live.turns.liveTurn).toEqual({ hostId: "prompt", callIds: ["tool-one"] });
+
   const completed = { ...input, tail: [...work, reply], head: [], isTurnActive: false };
   expect(present(completed).tail.map((item) => item.id)).toEqual([
     "prompt",
@@ -855,7 +862,7 @@ describe("display-only Swarm message presentation", () => {
         messageId: "provider-id",
         clientMessageId: "client-id",
         turnId: "turn-id",
-        timelineCursor: { epoch: "epoch", seq: 5 },
+        timelineCursor: { epoch: "epoch", seq: 5, anchorSeq: 5 },
       });
       const present = createStreamPresentation();
       const installed = path === "live" ? source : { ...source };
@@ -1332,3 +1339,46 @@ it.each([false, true])(
     expect(opened.groupsByHostId.size).toBe(0);
   },
 );
+
+it("folds a completed turn whose plugin replaces every tool and reasoning row", () => {
+  const present = createStreamPresentation();
+  const timestamp = new Date();
+  const tail: StreamItem[] = [
+    { kind: "user_message", id: "prompt", text: "Work", timestamp },
+    { kind: "thought", id: "reasoning", text: "Plan", status: "ready", timestamp },
+    toolCall("one", "Bash"),
+    { kind: "assistant_message", id: "reply", text: "Done", timestamp },
+  ];
+  const toolPlugin = installedTransform(installProbe("tool_call"));
+  const reasoningPlugin = installedTransform(installProbe("reasoning"));
+  const input = {
+    ...presentationOptions,
+    tail,
+    head: [],
+    display: "collapseTurns" as const,
+    isTurnActive: false,
+  };
+  const transform: TimelineItemTransform = (item) =>
+    toolPlugin(item)?.flatMap((card) => [card, { ...card, id: `${card.id}/detail` }]) ??
+    reasoningPlugin(item);
+  const control = present({ ...input, transform: undefined });
+  expect(control.tail.map((item) => item.kind)).toEqual([
+    "user_message",
+    "turn_summary",
+    "assistant_message",
+  ]);
+  const closed = present({ ...input, transform });
+  expect(closed.tail.map((item) => item.kind)).toEqual(control.tail.map((item) => item.kind));
+  expect(closed.turns.summaryRowsByHostId.get("prompt")?.tools).toEqual(
+    control.turns.summaryRowsByHostId.get("prompt")?.tools,
+  );
+  const opened = present({ ...input, transform, expandedTurnHostIds: new Set(["prompt"]) });
+  expect(opened.tail.map((item) => item.kind)).toEqual([
+    "user_message",
+    "turn_summary",
+    "plugin",
+    "plugin",
+    "plugin",
+    "assistant_message",
+  ]);
+});

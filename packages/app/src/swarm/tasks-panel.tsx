@@ -1,6 +1,6 @@
 import { i18n } from "@/i18n/i18next";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ListTodo } from "lucide-react-native";
+import ListTodo from "lucide-react-native/icons/list-todo";
 import { withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useRetainedPanelActive } from "@/components/retained-panel";

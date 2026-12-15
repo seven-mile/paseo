@@ -1,4 +1,4 @@
-import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
+import type { McpToolIdentity, ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { describe, expect, it } from "vitest";
 
 import { buildToolCallPresentation, type ToolCallPresentationIcon } from "./presentation";
@@ -14,6 +14,7 @@ const fakeIcons = {
 function fakeResolveIcon(
   toolName: string,
   detail: ToolCallDetail | undefined,
+  _mcp?: McpToolIdentity,
   metadata?: Record<string, unknown>,
 ): ToolCallPresentationIcon {
   if ((!detail || detail.type === "unknown") && metadata?.kind === "execute") {
@@ -171,4 +172,15 @@ it("forwards metadata to resolveIcon so ACP execute unknown-detail calls keep th
   expect(presentation.icon).toBe(fakeIcons.terminal);
   expect(presentation.hasDetails).toBe(true);
   expect(presentation.canOpenDetails).toBe(true);
+});
+
+it("labels an MCP call from its identity, not the provider's spelling", () => {
+  const presentation = buildToolCallPresentation({
+    toolName: "mcp_test_mcp_echo_ping",
+    mcp: { server: "test_mcp", tool: "echo_ping" },
+    status: "completed",
+    error: null,
+    resolveIcon: fakeResolveIcon,
+  });
+  expect(presentation.displayName).toBe("test_mcp.echo_ping");
 });

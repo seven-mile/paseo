@@ -1,4 +1,8 @@
-import type { ToolCallDetail, ToolCallIconName } from "@getpaseo/protocol/agent-types";
+import type {
+  McpToolIdentity,
+  ToolCallDetail,
+  ToolCallIconName,
+} from "@getpaseo/protocol/agent-types";
 import { isPaseoToolName } from "@getpaseo/protocol/tool-name-normalization";
 
 export type ToolCallIcon = ToolCallIconName | "paseo";
@@ -31,6 +35,7 @@ const ACP_KIND_ICON_NAMES: Partial<Record<string, ToolCallIcon>> = {
 export function resolveToolCallIconName(
   toolName: string,
   detail?: ToolCallDetail,
+  mcp?: McpToolIdentity,
   metadata?: Record<string, unknown>,
 ): ToolCallIcon {
   const lowerName = toolName.trim().toLowerCase();
@@ -46,7 +51,7 @@ export function resolveToolCallIconName(
   if (lowerName === "speak") {
     return "mic_vocal";
   }
-  if (isPaseoToolName(lowerName)) {
+  if (isPaseoToolName(lowerName, mcp)) {
     return "paseo";
   }
   if (lowerName === "task") {

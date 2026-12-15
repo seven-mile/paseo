@@ -13,7 +13,8 @@ import {
 } from "react";
 import { Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, MoreHorizontal } from "lucide-react-native";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import MoreHorizontal from "lucide-react-native/icons/ellipsis";
 import { i18n } from "@/i18n/i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Animated from "react-native-reanimated";

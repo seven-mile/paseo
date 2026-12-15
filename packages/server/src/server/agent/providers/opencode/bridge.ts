@@ -75,6 +75,10 @@ interface OpenCodeConfig {
   [key: string]: unknown;
 }
 
+type ManifestCatalogFactory = () =>
+  | Pick<PaseoToolCatalog, "tools">
+  | Promise<Pick<PaseoToolCatalog, "tools">>;
+
 export class OpenCodeBridge {
   private readonly paseoHome: string;
   private readonly logger: Logger;
@@ -85,7 +89,8 @@ export class OpenCodeBridge {
   private baseUrl: string | null = null;
   private pluginUrl: string | null = null;
   private v2PluginUrl: string | null = null;
-  private manifestCatalog: Pick<PaseoToolCatalog, "tools"> | null = null;
+  private manifestCatalogFactory: ManifestCatalogFactory | null = null;
+  private manifestCatalog: Promise<Pick<PaseoToolCatalog, "tools">> | null = null;
 
   constructor(options: OpenCodeBridgeOptions) {
     this.paseoHome = options.paseoHome;
@@ -115,8 +120,11 @@ export class OpenCodeBridge {
     this.baseUrl = `http://127.0.0.1:${address.port}`;
   }
 
-  setManifestCatalog(catalog: Pick<PaseoToolCatalog, "tools"> | null): void {
-    this.manifestCatalog = catalog;
+  // Config changes only replace the factory; the catalog is built when OpenCode asks for the
+  // unbound manifest. Swarm fork: building it can wait on the Swarm plugin, so it may be async.
+  setManifestCatalogFactory(factory: ManifestCatalogFactory | null): void {
+    this.manifestCatalogFactory = factory;
+    this.manifestCatalog = null;
   }
 
   bindSession(input: BindOpenCodeSessionInput): () => void {
@@ -204,7 +212,7 @@ export class OpenCodeBridge {
   private async dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", this.requireBaseUrl());
     if (request.method === "GET" && url.pathname === `${INTERNAL_PREFIX}/tools`) {
-      sendJson(response, 200, this.manifest(url.searchParams.get("sessionID")));
+      sendJson(response, 200, await this.manifest(url.searchParams.get("sessionID")));
       return;
     }
 
@@ -256,22 +264,38 @@ export class OpenCodeBridge {
     sendJson(response, 404, { error: "Not found" });
   }
 
-  private manifest(sessionId: string | null) {
+  private async manifest(sessionId: string | null) {
     return {
-      tools: this.serializeManifest(sessionId),
+      tools: await this.serializeManifest(sessionId),
       mcpTools: sessionId === null ? [] : (this.sessions.get(sessionId)?.mcp?.tools ?? []),
     };
   }
 
-  private serializeManifest(sessionId: string | null): Array<Record<string, unknown>> {
-    let catalog: Pick<PaseoToolCatalog, "tools"> | null | undefined = this.manifestCatalog;
-    if (sessionId !== null) {
-      const binding = this.sessions.get(sessionId);
-      if (!binding) {
-        throw new OpenCodeBridgeClientError(404, "OpenCode session is not bound to a Paseo agent");
-      }
-      catalog = binding.tools;
+  private async readManifestCatalog(): Promise<Pick<PaseoToolCatalog, "tools"> | null> {
+    if (!this.manifestCatalog && this.manifestCatalogFactory) {
+      const built = Promise.resolve(this.manifestCatalogFactory());
+      this.manifestCatalog = built;
+      // A failed build is retried on the next request.
+      built.catch(() => {
+        if (this.manifestCatalog === built) this.manifestCatalog = null;
+      });
     }
+    return this.manifestCatalog;
+  }
+
+  private readSessionCatalog(sessionId: string): Pick<PaseoToolCatalog, "tools"> | undefined {
+    const binding = this.sessions.get(sessionId);
+    if (!binding) {
+      throw new OpenCodeBridgeClientError(404, "OpenCode session is not bound to a Paseo agent");
+    }
+    return binding.tools;
+  }
+
+  private async serializeManifest(
+    sessionId: string | null,
+  ): Promise<Array<Record<string, unknown>>> {
+    const catalog =
+      sessionId === null ? await this.readManifestCatalog() : this.readSessionCatalog(sessionId);
     if (!catalog) return [];
     return [...catalog.tools.values()].map((tool) => {
       const definition: Record<string, unknown> = {

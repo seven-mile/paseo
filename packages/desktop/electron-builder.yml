@@ -42,6 +42,7 @@ mac:
   hardenedRuntime: true
   notarize: false
   identity: "-"
+  sign: ./scripts/mac-sign.js
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   extraResources:
@@ -84,6 +85,9 @@ deb:
 rpm:
   packageName: paseo-swarm
   afterInstall: scripts/linux-sandbox/after-install.tpl
+  # Electron apps can bundle the same binaries under different install paths.
+  fpm:
+    - "--rpm-rpmbuild-define=_build_id_links none"
 appImage:
   # A nonempty argument list replaces builder's hardcoded --no-sandbox default.
   executableArgs: ['--class="Paseo Swarm"']

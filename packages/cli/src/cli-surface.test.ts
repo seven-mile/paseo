@@ -201,6 +201,8 @@ describe("canonical CLI surface", () => {
       "reload",
       "enable",
       "disable",
+      "require",
+      "unrequire",
       "remove",
     ]);
     expect(

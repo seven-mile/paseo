@@ -3,12 +3,9 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import {
-  AdaptiveModalSheet,
-  AdaptiveTextInput,
-  type SheetHeader,
-} from "@/components/adaptive-modal-sheet";
+import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
+import { FormTextInput } from "@/components/ui/form-field";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { SwarmCcLine } from "./cc-line";
 import { useSwarmRpc } from "./rpc";
@@ -141,7 +138,7 @@ export function SwarmMessageSeatSheet({
             onRestore={restoreCc}
           />
         ) : null}
-        <AdaptiveTextInput
+        <FormTextInput
           ref={inputRef}
           resetKey={recipient}
           initialValue=""
@@ -150,7 +147,7 @@ export function SwarmMessageSeatSheet({
           accessibilityLabel={t("swarm.message.title", { name: recipient })}
           multiline
           editable={!pending}
-          style={styles.input}
+          inputStyle={styles.input}
           testID="swarm-message-seat-input"
         />
         <Text style={styles.hint}>{t("swarm.message.hint")}</Text>
@@ -194,14 +191,6 @@ const styles = StyleSheet.create((theme) => ({
   input: {
     minHeight: 120,
     textAlignVertical: "top",
-    backgroundColor: theme.colors.surface0,
-    color: theme.colors.foreground,
-    paddingVertical: theme.spacing[3],
-    paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    fontSize: theme.fontSize.base,
   },
   hint: {
     color: theme.colors.foregroundMuted,

@@ -2,7 +2,15 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as envelopeTest, type ConsoleMessage, type TestInfo } from "@playwright/test";
 import type { UserMessageFixtureBridge } from "../support/user-message.fixture";
-import { expect, test, type Page } from "../support/fixtures";
+import { DEV_METRO_SETUP_TIMEOUT_MS } from "../support/global-setup";
+import { COLD_BUNDLE_TIMEOUT_MS } from "../support/metro-warmup.mjs";
+import {
+  acquireDevMetroPort,
+  expect,
+  test,
+  type DevMetroLease,
+  type Page,
+} from "../support/fixtures";
 import {
   openAgentRoute,
   seedMockAgentWorkspace,
@@ -23,7 +31,9 @@ import {
 } from "../support/helpers/composer";
 
 import { openCommandCenter, closeCommandCenter } from "../support/helpers/command-center";
+import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-approval";
 import {
+  PROMPT_PLUGIN_ID,
   expectPromptsDrawnByPlugin,
   withPromptTimelinePlugin,
 } from "../support/helpers/plugin-timeline";
@@ -282,6 +292,7 @@ test("finds text in a prompt a timeline plugin draws", async ({ page }, testInfo
     await agent.client.waitForFinish(agent.agentId, 15_000);
     await withPromptTimelinePlugin(async () => {
       await openAgentRoute(page, agent);
+      await approveClientPluginsInUi(page, [PROMPT_PLUGIN_ID]);
       await expectPromptsDrawnByPlugin(page);
       await openChatFind(page);
       await query(page).fill("scope-needle");
@@ -376,7 +387,7 @@ async function openChatStreamingMultiBlockReply(page: Page): Promise<StreamedRep
     title: "Chat Find live blocks",
     featureValues: {
       mockStreamingAssistantResponse: STREAMED_RESPONSE,
-      mockStreamingAssistantIntervalMs: 60,
+      mockStreamingAssistantIntervalMs: 15,
     },
   });
   try {
@@ -487,7 +498,7 @@ test("finds text beyond the normal render cap and restores the cap when Find clo
   }
 });
 
-async function findFromComposer(page: Page, shortcut: string, testInfo: TestInfo) {
+async function withFindComposer(page: Page, run: () => Promise<void>) {
   const agent = await seedMockAgentWorkspace({
     repoPrefix: "chat-find-composer-",
     title: "Chat Find from composer",
@@ -497,16 +508,34 @@ async function findFromComposer(page: Page, shortcut: string, testInfo: TestInfo
   try {
     await agent.client.waitForFinish(agent.agentId, 15_000);
     await openAgentRoute(page, agent);
-    await searchFromComposerWithoutLosingDraft(page, shortcut);
-    await refocusFindAndReplaceQuery(page, shortcut);
-    await page.screenshot({ path: testInfo.outputPath("find-from-composer.png") });
-    await closeFind(page);
-    await expectCommandCenterOwnsFindShortcut(page, shortcut);
-    await fillComposerDraft(page, "Draft after closing Find");
-    await expectComposerDraft(page, "Draft after closing Find");
+    await run();
   } finally {
     await agent.cleanup();
   }
+}
+
+async function findFromComposer(page: Page, shortcut: string, testInfo: TestInfo) {
+  await searchFromComposerWithoutLosingDraft(page, shortcut);
+  await refocusFindAndReplaceQuery(page, shortcut);
+  await page.screenshot({ path: testInfo.outputPath("find-from-composer.png") });
+  await closeFind(page);
+  await expectCommandCenterOwnsFindShortcut(page, shortcut);
+  await fillComposerDraft(page, "Draft after closing Find");
+  await expectComposerDraft(page, "Draft after closing Find");
+}
+
+async function expectControlFStaysInComposer(page: Page) {
+  // Control+F moves the caret forward on macOS, so chat Find must leave it alone.
+  await fillComposerDraft(page, "Keep this draft");
+  await expectComposerFocused(page);
+  await recordComposerKeydown(page);
+  await page.keyboard.press("Control+f");
+  await expect
+    .poll(() => recordedComposerFindKeydown(page))
+    .toEqual([{ key: "f", defaultPrevented: false }]);
+  await expect(query(page)).toHaveCount(0);
+  await expectComposerFocused(page);
+  await expectComposerDraft(page, "Keep this draft");
 }
 
 test("opens and refocuses Find with Control+f from the composer on Linux", async ({
@@ -519,40 +548,17 @@ test("opens and refocuses Find with Control+f from the composer on Linux", async
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
     platform: "Linux x86_64",
   });
-  await findFromComposer(page, "Control+f", testInfo);
+  await withFindComposer(page, () => findFromComposer(page, "Control+f", testInfo));
 });
 
 test.describe("macOS", () => {
   test.use({ userAgent: MAC_USER_AGENT });
 
-  test("opens and refocuses Find with Meta+f from the composer", async ({ page }, testInfo) => {
-    await findFromComposer(page, "Meta+f", testInfo);
-  });
-
-  // Control+F moves the caret forward on macOS, so chat Find must leave it alone.
-  test("leaves Control+f to the composer", async ({ page }) => {
-    const agent = await seedMockAgentWorkspace({
-      repoPrefix: "chat-find-mac-control-f-",
-      title: "Chat Find macOS Control+f",
-      initialPrompt: "Render the response",
-      featureValues: { mockAssistantResponse: RESPONSE },
+  test("keeps Control+f in the composer and opens Find with Meta+f", async ({ page }, testInfo) => {
+    await withFindComposer(page, async () => {
+      await expectControlFStaysInComposer(page);
+      await findFromComposer(page, "Meta+f", testInfo);
     });
-    try {
-      await agent.client.waitForFinish(agent.agentId, 15_000);
-      await openAgentRoute(page, agent);
-      await fillComposerDraft(page, "Keep this draft");
-      await expectComposerFocused(page);
-      await recordComposerKeydown(page);
-      await page.keyboard.press("Control+f");
-      await expect
-        .poll(() => recordedComposerFindKeydown(page))
-        .toEqual([{ key: "f", defaultPrevented: false }]);
-      await expect(query(page)).toHaveCount(0);
-      await expectComposerFocused(page);
-      await expectComposerDraft(page, "Keep this draft");
-    } finally {
-      await agent.cleanup();
-    }
   });
 });
 
@@ -609,6 +615,35 @@ async function refocusFindAndReplaceQuery(page: Page, shortcut: string) {
   await page.keyboard.type("a.b");
   await expect(query(page)).toHaveValue("a.b");
   await expectHighlight(page, "a.b");
+  await typeInTheSameTaskAsShortcut(page, shortcut, "x");
+  await page.keyboard.type(".y");
+  await expect(query(page)).toHaveValue("x.y");
+}
+
+/**
+ * A fast typist's first key can land before the browser runs any timer queued
+ * by the shortcut. Pressing the shortcut and typing in one task makes that
+ * ordering certain instead of left to CI speed.
+ */
+async function typeInTheSameTaskAsShortcut(page: Page, shortcut: string, text: string) {
+  await composerLocator(page).click();
+  await expectComposerFocused(page);
+  await composerLocator(page).evaluate(
+    (element, { metaKey, typed }) => {
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "f",
+          metaKey,
+          ctrlKey: !metaKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      document.execCommand("insertText", false, typed);
+    },
+    { metaKey: shortcut.startsWith("Meta"), typed: text },
+  );
+  await expect(query(page)).toBeFocused();
 }
 
 async function expectCommandCenterOwnsFindShortcut(page: Page, shortcut: string) {
@@ -650,14 +685,21 @@ envelopeTest.describe("Metro framed UserMessage component contract", () => {
     "/packages/app/e2e/support/user-message.fixture.bundle?platform=web&dev=false&minify=false&hot=false&lazy=true&transform.engine=hermes&transform.routerRoot=src%2Fapp";
   const fixtureHtml = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{height:100%;margin:0}#root{display:flex}</style></head><body><div id="root"></div><script src="${fixtureBundle}"></script></body></html>`;
 
+  let devMetro: DevMetroLease | null = null;
+  envelopeTest.afterAll(async () => {
+    await devMetro?.release();
+    devMetro = null;
+  });
+
   envelopeTest.beforeAll(async ({ browserName: _browserName }, testInfo) => {
-    envelopeTest.setTimeout(120_000);
+    envelopeTest.setTimeout(DEV_METRO_SETUP_TIMEOUT_MS);
     let phase = "before bundle request";
     try {
-      const metroPort = process.env.E2E_METRO_PORT;
-      if (!metroPort) throw new Error("E2E_METRO_PORT is required for the component fixture");
+      // CI serves the app from a static export, so the fixture entry needs its own dev Metro.
+      devMetro = await acquireDevMetroPort({ warm: false });
+      const metroPort = devMetro.port;
       const bundle = `http://localhost:${metroPort}${fixtureBundle}`;
-      const compiled = await fetch(bundle, { signal: AbortSignal.timeout(120_000) });
+      const compiled = await fetch(bundle, { signal: AbortSignal.timeout(COLD_BUNDLE_TIMEOUT_MS) });
       if (!compiled.ok) {
         throw new Error(`UserMessage fixture compilation failed: HTTP ${compiled.status}`);
       }
@@ -684,8 +726,6 @@ envelopeTest.describe("Metro framed UserMessage component contract", () => {
 
   async function installFixtureNetworkGuard(page: Page, testInfo: TestInfo) {
     const context = page.context();
-    const metroPort = process.env.E2E_METRO_PORT;
-    if (!metroPort) throw new Error("E2E_METRO_PORT is required for the network guard");
     const httpOrigins = [new URL(fixtureUrl).origin];
     const wsOrigins = httpOrigins.map((origin) => origin.replace(/^http:/, "ws:"));
     const runRoot = process.env.QA_METRO_RUN_ROOT;

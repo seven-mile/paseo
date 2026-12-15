@@ -1,6 +1,10 @@
 import { useTranslation } from "react-i18next";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ChevronDown, ChevronRight, ListTodo, MessageSquare, Users } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ListTodo from "lucide-react-native/icons/list-todo";
+import MessageSquare from "lucide-react-native/icons/message-square";
+import Users from "lucide-react-native/icons/users";
 import {
   useCallback,
   useMemo,
@@ -22,7 +26,6 @@ import { AgentStatusDot } from "@/components/agent-status-dot";
 import { StatusRing } from "@/components/status-ring";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { usePluginInstallations } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
@@ -30,6 +33,7 @@ import type { Theme } from "@/styles/theme";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { isNative, isWeb } from "@/constants/platform";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useViewportSnapshot } from "@/shell-layout/viewport-context";
 import { openSwarmSeat, openSwarmTasks } from "./navigation";
 import { SwarmMessageSeatSheet } from "./message-seat-sheet";
 import { plannerRowIdentities, type PlannerRowIdentity } from "./swarm-labels";
@@ -570,12 +574,13 @@ function RosterHoverCard({
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
+  const viewport = useViewportSnapshot();
   if (isCompact || !isWeb)
     return (
       <DropdownMenu compactMode="sheet">
         <DropdownMenuTrigger
           accessibilityLabel={t("swarm.sidebar.openTeam", { name: agent.name })}
-          style={styles.teamTrigger}
+          style={[styles.teamTrigger, isCompact && styles.teamTriggerCompact]}
         >
           <ThemedUsers size={14} uniProps={mutedColorMapping} />
         </DropdownMenuTrigger>
@@ -608,7 +613,17 @@ function RosterHoverCard({
           <ThemedUsers size={14} uniProps={mutedColorMapping} />
         </View>
       </HoverCardTrigger>
-      <HoverCardContent placement="right" role="menu" style={styles.rosterCard}>
+      <HoverCardContent
+        placement="right"
+        role="menu"
+        style={[
+          styles.rosterCard,
+          {
+            maxWidth: Math.max(0, viewport.width - 16),
+            maxHeight: Math.max(0, viewport.height - 16),
+          },
+        ]}
+      >
         <ScrollView style={styles.rosterScroll}>
           <Text style={styles.rosterTitle}>{t("swarm.sidebar.agentTeam")}</Text>
           <RosterEntry
@@ -742,7 +757,7 @@ function RosterEntry({
   return (
     <View style={styles.rosterEntry}>
       <Pressable
-        style={styles.rosterEntryMain}
+        style={[styles.rosterEntryMain, isCompact && styles.rosterEntryMainCompact]}
         onPress={handlePress}
         accessibilityRole="menuitem"
         accessibilityLabel={`${agent.name}, ${metadata}`}
@@ -998,18 +1013,38 @@ export function SwarmSidebarModePicker() {
   );
 }
 
-// Stable element so header props keep identity across renders.
-const swarmModePickerElement = <SwarmSidebarModePicker />;
+function SwarmSidebarModeRow() {
+  return (
+    <View style={styles.modeRow} testID="swarm-sidebar-mode-row">
+      <SwarmSidebarModePicker />
+    </View>
+  );
+}
 
-// One fixed header row carries the Classical/Swarm switch in both modes, in place of the
-// Workspaces title, so the switch never moves and costs no height of its own. Classical mode
-// adds the workspace list's header actions to the same row.
+/**
+ * The rows the sidebar list starts with: upstream's leading rows, then the Classical/Swarm
+ * switch. Both modes draw the switch in the same place, so it never moves when the mode changes.
+ */
+export function useSwarmSidebarLeading(leading: ReactNode): ReactNode {
+  return useMemo(
+    () => (
+      <>
+        {leading}
+        <SwarmSidebarModeRow />
+      </>
+    ),
+    [leading],
+  );
+}
+
+// Classical mode shows the workspace list it wraps. Swarm mode replaces it with the seat roster
+// and keeps the same leading rows, mode switch included, at the top of its own scroll view.
 export function SwarmSidebar({
   children,
+  leading,
   parentGestureRef,
   dragGestureHostActive,
-  classicalHeaderActions,
-}: SwarmSidebarGestureProps & { children: ReactNode; classicalHeaderActions?: ReactNode }) {
+}: SwarmSidebarGestureProps & { children: ReactNode; leading: ReactNode }) {
   const { t } = useTranslation();
   const mode = useSwarmSidebar((state) => state.mode);
   const installations = usePluginInstallations("paseo-swarm");
@@ -1017,32 +1052,25 @@ export function SwarmSidebar({
     () => (parentGestureRef ? ({ simultaneousHandlers: parentGestureRef } as object) : undefined),
     [parentGestureRef],
   );
-  const header = (
-    <SidebarSectionHeader title={t("swarm.sidebar.swarm")} titleContent={swarmModePickerElement}>
-      {mode === "classical" ? classicalHeaderActions : null}
-    </SidebarSectionHeader>
-  );
   if (mode === "classical") {
-    return (
-      <View style={styles.container}>
-        {header}
-        {children}
-      </View>
-    );
+    return children;
   }
   const rosterContent = (
     <>
-      {installations.map((plugin) => (
-        <HostRoster
-          key={plugin.serverId}
-          plugin={plugin}
-          parentGestureRef={parentGestureRef}
-          dragGestureHostActive={dragGestureHostActive}
-        />
-      ))}
-      {installations.length === 0 ? (
-        <Text style={styles.hint}>{t("swarm.sidebar.connectHost")}</Text>
-      ) : null}
+      {leading}
+      <View style={styles.rosterBody}>
+        {installations.map((plugin) => (
+          <HostRoster
+            key={plugin.serverId}
+            plugin={plugin}
+            parentGestureRef={parentGestureRef}
+            dragGestureHostActive={dragGestureHostActive}
+          />
+        ))}
+        {installations.length === 0 ? (
+          <Text style={styles.hint}>{t("swarm.sidebar.connectHost")}</Text>
+        ) : null}
+      </View>
     </>
   );
   const swarmList = isNative ? (
@@ -1065,23 +1093,24 @@ export function SwarmSidebar({
       {rosterContent}
     </ScrollView>
   );
-  return (
-    <View style={styles.container}>
-      {header}
-      {swarmList}
-    </View>
-  );
+  return <View style={styles.container}>{swarmList}</View>;
 }
 
-const styles = StyleSheet.create((theme, runtime) => ({
+const styles = StyleSheet.create((theme) => ({
   container: { flex: 1 },
+  modeRow: {
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
+  },
   list: { flex: 1 },
+  // The leading rows, mode switch included, sit at the content origin exactly as in Classical, so
+  // switching modes never moves the switch.
+  listContent: { paddingBottom: theme.spacing[4] },
   // Keep the Swarm list in the same outer rail as Classical. The rows below intentionally
   // reuse the same 8px content inset instead of compensating with per-row padding.
-  listContent: {
+  rosterBody: {
     paddingHorizontal: theme.spacing[2],
     paddingTop: 2,
-    paddingBottom: theme.spacing[4],
   },
   sectionHeader: {
     minHeight: 36,
@@ -1195,8 +1224,8 @@ const styles = StyleSheet.create((theme, runtime) => ({
     minWidth: 0,
   },
   teamTrigger: {
-    width: { xs: 44, md: 24 },
-    height: { xs: 44, md: 24 },
+    width: 24,
+    height: 24,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
@@ -1210,11 +1239,10 @@ const styles = StyleSheet.create((theme, runtime) => ({
     paddingVertical: theme.spacing[2],
     borderRadius: theme.borderRadius.md,
   },
+  teamTriggerCompact: { width: 44, height: 44 },
   rosterActionText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   rosterCard: {
     width: 320,
-    maxWidth: Math.max(0, runtime.screen.width - 16),
-    maxHeight: Math.max(0, runtime.screen.height - 16),
     padding: theme.spacing[2],
   },
   rosterScroll: { flexShrink: 1, minHeight: 0 },
@@ -1242,11 +1270,12 @@ const styles = StyleSheet.create((theme, runtime) => ({
   rosterEntryMain: {
     flex: 1,
     minWidth: 0,
-    minHeight: { xs: 44, md: 28 },
+    minHeight: 28,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
   },
+  rosterEntryMainCompact: { minHeight: 44 },
   rosterTasks: { flexShrink: 0 },
   rosterName: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
   rosterMeta: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
