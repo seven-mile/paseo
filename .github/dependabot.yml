@@ -4,11 +4,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Swarm fork: upstream owns dependency bumps; we receive them on sync.
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    # Swarm fork: upstream owns dependency bumps; we receive them on sync.
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
