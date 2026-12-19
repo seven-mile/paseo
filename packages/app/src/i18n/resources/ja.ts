@@ -122,6 +122,12 @@ export const ja: TranslationResources = {
         "担当者 {{number}} は{{time}}にシートを離れました。シートへのメッセージは現在の担当者に届きます。",
       backToCurrent: "現在の担当者に戻る",
       startsSeat: "メッセージを送ると {{name}} が起動します。",
+      remoteNote:
+        "{{roster}} の Swarm のために {{host}} で動作しています。メールと Task はその Swarm に残ります。",
+      remoteHint:
+        "会話を見るには、この席のホストをアプリに追加してください。ここから送ったメッセージは席に届きます。",
+      rosterUnavailable:
+        "この席の Swarm を保持するホストに接続していないため、ここでは席を表示できません。",
       startsHint:
         "Swarm がシートのメールボックス経由で届け、新しいエージェントはそこから始めます。",
       placeholder: "{{name}} にメッセージ",

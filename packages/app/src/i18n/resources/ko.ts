@@ -122,6 +122,12 @@ export const ko: TranslationResources = {
         "담당자 {{number}}는 {{time}} 자리를 떠났습니다. 자리로 보낸 메시지는 현재 담당자에게 갑니다.",
       backToCurrent: "현재 담당자로 돌아가기",
       startsSeat: "메시지를 보내면 {{name}}이(가) 시작됩니다.",
+      remoteNote:
+        "{{roster}}의 Swarm을 위해 {{host}}에서 실행됩니다. 메일과 Task는 그 Swarm에 남습니다.",
+      remoteHint:
+        "대화를 보려면 이 자리의 호스트를 앱에 추가하세요. 여기서 보낸 메시지는 그대로 자리에 전달됩니다.",
+      rosterUnavailable:
+        "이 자리의 Swarm을 보관하는 호스트가 연결되어 있지 않아 여기서 자리를 표시할 수 없습니다.",
       startsHint: "Swarm이 자리의 메일함으로 전달하고, 새 에이전트는 그 메시지로 시작합니다.",
       placeholder: "{{name}}에게 메시지",
       pending: "다음 메시지에 적용: {{reason}}",

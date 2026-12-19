@@ -36,7 +36,9 @@ import { assertRunnablePwa } from "./swarms";
 // swarm.yaml is the roster half of a swarm directory; PWA.md and roles/ are the other half. The
 // file is a tree: nesting under team is the reporting line, so a seat's key path is its qualified
 // name. It holds only what a seat should be. Occupants, workspaces and ids are local bindings
-// that stay in the daemon.
+// that stay in the daemon. A worker's host is the exception: it is the operator's constraint that
+// the seat runs on that connected host, so a deployment that cannot satisfy it leaves the seat
+// waiting for a workspace there instead of quietly running it here.
 //
 // Roster reconciliation (`up`) accepts the directory: it validates the whole of it, then commits
 // the seats and the PWA source it describes in one store commit. It never touches an agent;
@@ -44,6 +46,7 @@ import { assertRunnablePwa } from "./swarms";
 
 const seatNodeSchema = z.strictObject({
   role: z.string().min(1),
+  host: z.string().min(1).optional(),
   agent: agentConfigSchema.strict().optional(),
   get team() {
     return z.record(slugNameSchema, seatNodeSchema).optional();
@@ -70,6 +73,7 @@ export interface DesiredSeat {
   qualifiedName: string;
   reportsTo: string | null;
   role: string;
+  host?: string;
   agentConfig: AgentConfig;
 }
 
@@ -110,6 +114,7 @@ export function readSwarmFile(text: string): { name?: string; seats: DesiredSeat
         qualifiedName,
         reportsTo: parent,
         role: node.role,
+        ...(node.host ? { host: node.host } : {}),
         agentConfig: definedConfig(node.agent ?? {}),
       });
       walk(node.team ?? {}, qualifiedName);
@@ -143,6 +148,7 @@ export function renderSwarmFile(seats: readonly AgentRecord[], name?: string): s
           seat.name,
           {
             role: seat.role,
+            ...(seat.host ? { host: seat.host } : {}),
             ...(Object.keys(agent).length > 0 ? { agent } : {}),
             ...(children ? { team: children } : {}),
           },
@@ -285,12 +291,32 @@ function reservedSeat(
     reportsTo: wanted.reportsTo,
     workspaceId: null,
     ...(swarm.projectId ? { projectId: swarm.projectId } : {}),
+    // Its workspace on the host is bound later, by its manager (seatNeedsPlacement).
+    ...(wanted.host ? { host: wanted.host } : {}),
     agentConfig: wanted.agentConfig,
     generation: 0,
     retired: false,
     createdAt: now,
     updatedAt: now,
   };
+}
+
+// A seat that has never had an agent can be placed anew; a seat that has had one stays where its
+// agents ran, since moving its history between hosts is not supported.
+function hostChange(
+  current: AgentRecord,
+  wanted: DesiredSeat,
+): { changes: string[]; refusal?: string } {
+  const from = current.host ?? null;
+  const to = wanted.host ?? null;
+  if (from === to) return { changes: [] };
+  if (current.paseoAgentId !== null || (current.pastOccupants?.length ?? 0) > 0) {
+    return {
+      changes: [],
+      refusal: `${wanted.qualifiedName} has run ${from ? `on host ${from}` : "on this daemon"}; moving a seat ${to ? `to host ${to}` : "back to this daemon"} is not supported. Give it a new seat name instead.`,
+    };
+  }
+  return { changes: [`host ${from ?? "this daemon"} → ${to ?? "this daemon"}`] };
 }
 
 // Seats the file names: new ones reserved, changed or retired ones brought in line.
@@ -314,6 +340,12 @@ function planNamedSeats(
   for (const wanted of desired.seats) {
     const roleClass = roleClassOf.get(wanted.qualifiedName)!;
     const current = active.get(wanted.qualifiedName) ?? retired.get(wanted.qualifiedName);
+    if (wanted.host && roleClass !== "worker") {
+      plan.refusals.push(
+        `${wanted.qualifiedName} is a ${roleClass}; only worker seats can run on another host.`,
+      );
+      continue;
+    }
     if (!current) {
       plan.reserve.push({ seat: wanted.qualifiedName, role: wanted.role });
       records.push(reservedSeat(swarm, wanted, roleClass, now));
@@ -326,17 +358,27 @@ function planNamedSeats(
       );
       continue;
     }
+    const placement = hostChange(current, wanted);
+    if (placement.refusal) {
+      plan.refusals.push(placement.refusal);
+      continue;
+    }
     const accepted = definedConfig(current.agentConfig ?? {});
     const changes = [
       ...(current.role === wanted.role ? [] : [`role ${current.role} → ${wanted.role}`]),
+      ...placement.changes,
       ...configChanges(accepted, wanted.agentConfig),
     ];
     if (current.retired) plan.restore.push({ seat: wanted.qualifiedName, changes });
     else if (changes.length > 0) plan.update.push({ seat: wanted.qualifiedName, changes });
     else continue;
     before.set(current.id, current);
+    const { host: _host, ...rest } = current;
     records.push({
-      ...current,
+      ...rest,
+      ...(wanted.host ? { host: wanted.host } : {}),
+      // A seat placed on another host leaves the workspace it had where it was.
+      workspaceId: placement.changes.length > 0 ? null : current.workspaceId,
       role: wanted.role,
       agentConfig: sameConfig(accepted, wanted.agentConfig)
         ? current.agentConfig

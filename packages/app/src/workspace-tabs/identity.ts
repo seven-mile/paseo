@@ -80,7 +80,11 @@ function normalizeSwarmTabTarget(
 ): WorkspaceTabTarget | null {
   if (value.kind === "swarm_seat") {
     const seatId = trimNonEmpty(value.seatId);
-    return seatId ? { kind: "swarm_seat", seatId } : null;
+    const rosterServerId = trimNonEmpty(value.rosterServerId);
+    if (!seatId) return null;
+    return rosterServerId
+      ? { kind: "swarm_seat", seatId, rosterServerId }
+      : { kind: "swarm_seat", seatId };
   }
   return value.instance === undefined || value.instance === "main" || value.instance === "explorer"
     ? { kind: "swarm_tasks", instance: value.instance ?? "main" }

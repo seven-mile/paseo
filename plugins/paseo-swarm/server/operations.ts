@@ -49,6 +49,7 @@ import {
   taskView,
   tasksView,
 } from "./views";
+import { assertRemoteSeat } from "./hosts";
 import { planRoster, readDesired } from "./roster";
 import {
   assertNoConflict,
@@ -388,6 +389,51 @@ function seatConfig(input: RpcInput<typeof createSeatRpc>): AgentConfig {
   };
 }
 
+// A seat swarm.yaml places on another host, waiting for a workspace there: on a new deployment, or
+// after the file moved it before it ever had an agent.
+function unplacedSeat(swarmId: string, qualifiedName: string): AgentRecord | undefined {
+  return swarmSeats(swarmId).find(
+    (seat) => agentQualifiedName(seat) === qualifiedName && seat.host && !seat.workspaceId,
+  );
+}
+
+// Binds a seat waiting for its placement to a workspace its manager made on the host. Creating the
+// seat again with host and workspaceId is how the manager does it, so the tools stay the ones it
+// knows. The seat keeps its role, config, Tasks and mail; its queued mail goes out after.
+async function placeReservedSeat(
+  seat: AgentRecord,
+  input: RpcInput<typeof createSeatRpc> & { host: string },
+  context: PluginHandlerContext,
+): Promise<ReturnType<typeof seatView>> {
+  const name = agentQualifiedName(seat);
+  if (seat.paseoAgentId !== null || (seat.pastOccupants?.length ?? 0) > 0) {
+    throw new Error(`Seat ${name} has already run; moving it to another host is not supported`);
+  }
+  if (input.role !== seat.role || input.roleClass !== seat.roleClass) {
+    throw new Error(
+      `Seat ${name} is a ${seat.roleClass} with role ${seat.role}; pass the same role to place it`,
+    );
+  }
+  await assertRemoteSeat(
+    { host: input.host, roleClass: seat.roleClass, workspaceId: input.workspaceId, name },
+    context,
+  );
+  await mutateSpec(seat.swarmId, (state) => {
+    const current = state.agents.find((candidate) => candidate.id === seat.id);
+    if (!current || current.paseoAgentId !== null || current.workspaceId) {
+      throw new Error(`Seat ${name} was placed or started meanwhile`);
+    }
+    return [
+      { kind: "place", seat: { ...current, host: input.host, workspaceId: input.workspaceId } },
+    ];
+  });
+  flushMailbox(context).catch((error) => {
+    console.warn(`[paseo-swarm] Could not deliver mail to ${name} after placing it`, error);
+  });
+  const placed = store.read().agents.find((candidate) => candidate.id === seat.id);
+  return seatView(placed ?? seat);
+}
+
 // A new seat gets its workspace when its first agent starts (placeSeat in server/seats.ts), so a
 // change the spec refuses leaves no workspace behind. A manager can still name one it made itself.
 async function namedWorkspace(
@@ -653,9 +699,17 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
       if (!input.provider.includes("/")) {
         throw new Error(`A new seat needs provider/model, not ${input.provider}`);
       }
-      const projectId = await projectScope({ ...input, parent }, context);
+      // A remote seat's workspace is on its host, so the project comes from its manager.
+      const projectId = await projectScope(
+        { ...input, ...(input.host ? { workspaceId: null } : {}), parent },
+        context,
+      );
       assertSwarmProject(swarm, projectId);
       const qualifiedName = parent ? `${agentQualifiedName(parent)}.${input.name}` : input.name;
+      const reserved = input.host ? unplacedSeat(swarm.id, qualifiedName) : undefined;
+      if (reserved && input.host) {
+        return placeReservedSeat(reserved, { ...input, host: input.host }, context);
+      }
       ensureUniqueName(swarm.id, input.name, qualifiedName, parent);
       const reportsTo = parent ? agentQualifiedName(parent) : null;
       // Fails now, rather than at the first mail, when the role is not in the PWA.
@@ -669,7 +723,21 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
         },
         swarm.source.files,
       );
-      const workspaceId = await namedWorkspace(input, actor, parent, context);
+      let workspaceId: string | null;
+      if (input.host) {
+        await assertRemoteSeat(
+          {
+            host: input.host,
+            roleClass: input.roleClass,
+            workspaceId: input.workspaceId,
+            name: qualifiedName,
+          },
+          context,
+        );
+        workspaceId = input.workspaceId;
+      } else {
+        workspaceId = await namedWorkspace(input, actor, parent, context);
+      }
       const timestamp = now();
       const seat: AgentRecord = {
         id: id("agent"),
@@ -683,6 +751,7 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
         reportsTo,
         workspaceId,
         projectId,
+        ...(input.host ? { host: input.host } : {}),
         agentConfig: seatConfig(input),
         generation: 0,
         retired: false,

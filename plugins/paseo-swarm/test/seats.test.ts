@@ -10,6 +10,7 @@ import type {
 } from "@getpaseo/plugin/server";
 import contribute from "../index.server";
 import { flushMailbox, forgetRunningTurns, MAX_DELIVERY_ATTEMPTS } from "../server/mailbox";
+import { agentPaseo } from "../server/hosts";
 import { registerOperations } from "../server/operations";
 import { declareSeatLabels, seatOfAgent, seatView } from "../server/seats";
 import { store } from "../server/state";
@@ -996,6 +997,68 @@ test("a reserved seat starts its agent on its first message, held while the star
     [[fake.created(1), true]],
   );
   assert.deepEqual(fake.openedIn, [[fake.created(1), "dev"]]);
+});
+
+test("a worker seat on a connected host starts its agent there, labeled with the host that keeps it", async (t) => {
+  const { call } = setup(t);
+  const fake = fakePaseo();
+  await seed(fake, [supervisor]);
+  const opened: string[] = [];
+  (fake.context.paseo as unknown as { hosts: unknown }).hosts = {
+    async list() {
+      return { self: { serverId: "srv_home", label: "home" }, hosts: [] };
+    },
+    async client(serverId: string) {
+      opened.push(serverId);
+      // The host's routed API; the fake serves both daemons.
+      return { ...fake.context.paseo, async dispose() {} };
+    },
+  };
+  const reserved: AgentRecord = {
+    ...worker,
+    swarmId: seat(supervisor.id).swarmId,
+    paseoAgentId: null,
+    occupant: undefined,
+    host: "srv_riscv",
+    workspaceId: "riscv-workspace",
+    agentConfig: { provider: "fast/small", modeId: "build" },
+  };
+  await store.commit(() => [{ op: "put", collection: "agents", record: reserved }]);
+  await call(
+    sendMessageRpc,
+    { recipientName: "dev", senderName: "lead", actorName: "lead", body: "Run the tests" },
+    fake.context,
+  );
+  assert.equal(seat(worker.id).paseoAgentId, fake.created(1));
+  assert.equal(fake.creations[0].workspaceId, "riscv-workspace");
+  assert.equal(fake.creations[0].labels?.["paseo-swarm.seat-id"], worker.id);
+  assert.equal(fake.creations[0].labels?.["paseo-swarm.roster-server-id"], "srv_home");
+  assert.deepEqual([...new Set(opened)], ["srv_riscv"]);
+  // The occupant records where it ran, so its history is found there whatever its seat does later.
+  assert.equal(seat(worker.id).occupant?.host, "srv_riscv");
+  await store.commit(() => [
+    {
+      op: "put",
+      collection: "agents",
+      record: {
+        ...seat(worker.id),
+        pastOccupants: [
+          {
+            number: 1,
+            config: { provider: "fast/small" },
+            generation: 0,
+            boundAt: "2026-10-01T00:00:00Z",
+            host: null,
+            paseoAgentId: "local-agent",
+            retiredAt: "2026-10-02T00:00:00Z",
+            reason: "test",
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(await agentPaseo("local-agent", fake.context), fake.context.paseo);
+  assert.ok((await agentPaseo(fake.created(1), fake.context)) !== fake.context.paseo);
 });
 
 test("a seat with no agent yet takes the edits it could still start from", async (t) => {
