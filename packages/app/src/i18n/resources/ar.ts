@@ -91,7 +91,12 @@ export const ar: TranslationResources = {
       openTeam: "فتح فريق {{name}}",
       agentTeam: "فريق الوكلاء",
       noWorkers: "لا يوجد عمال بعد",
-      pendingSeat: "يتغير عند رسالة Swarm التالية ({{reason}})",
+      pendingSeat: {
+        adjust: "تتغير الإعدادات عند رسالته التالية",
+        revive: "يعود الوكيل السابق عند رسالته التالية",
+        replace: "وكيل جديد عند رسالته التالية",
+        refresh: "تتحدث التعليمات عند رسالته التالية",
+      },
       tasksFor: "مهام {{name}}",
       loadingAgents: "جارٍ تحميل الوكلاء…",
       planners: "المخططون",

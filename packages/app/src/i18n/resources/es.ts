@@ -91,7 +91,12 @@ export const es: TranslationResources = {
       openTeam: "Abrir equipo de {{name}}",
       agentTeam: "Equipo de agentes",
       noWorkers: "Aún no hay trabajadores",
-      pendingSeat: "Cambia con el próximo mensaje de Swarm ({{reason}})",
+      pendingSeat: {
+        adjust: "La configuración cambia con su próximo mensaje",
+        revive: "Vuelve el agente anterior con su próximo mensaje",
+        replace: "Agente nuevo con su próximo mensaje",
+        refresh: "Las instrucciones se actualizan con su próximo mensaje",
+      },
       tasksFor: "Tareas de {{name}}",
       loadingAgents: "Cargando agentes…",
       planners: "Planificadores",

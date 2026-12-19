@@ -477,6 +477,21 @@ function addAgentIdToWorkspaceSet(
   };
 }
 
+// Drops the workspace's agent ids that `kept` leaves out; unchanged state keeps its reference.
+function keepWorkspaceAgentIds(
+  source: Record<string, Set<string>>,
+  workspaceKey: string,
+  kept: ReadonlySet<string> | null | undefined,
+): Record<string, Set<string>> {
+  let next = source;
+  for (const agentId of source[workspaceKey] ?? []) {
+    if (!kept?.has(agentId)) {
+      next = removeAgentIdFromWorkspaceSet(next, workspaceKey, agentId);
+    }
+  }
+  return next;
+}
+
 function removeAgentIdFromWorkspaceSet(
   state: Record<string, Set<string>>,
   workspaceKey: string,
@@ -1148,6 +1163,7 @@ function createExplorerSidebarPane(
 const PERSISTED_SLICES = [
   "layoutByWorkspace",
   "pinnedAgentIdsByWorkspace",
+  "hiddenAgentIdsByWorkspace",
   "splitSizesByWorkspace",
   "explorerSidebarWidthByWorkspace",
   "explorerSidebarPaneIdByWorkspace",
@@ -1178,6 +1194,12 @@ function createPersistedStateProjection() {
       layoutByWorkspace,
       pinnedAgentIdsByWorkspace: Object.fromEntries(
         Object.entries(source.pinnedAgentIdsByWorkspace).map(([key, agentIds]) => [
+          key,
+          Array.from(agentIds),
+        ]),
+      ),
+      hiddenAgentIdsByWorkspace: Object.fromEntries(
+        Object.entries(source.hiddenAgentIdsByWorkspace).map(([key, agentIds]) => [
           key,
           Array.from(agentIds),
         ]),
@@ -1962,16 +1984,16 @@ export function createWorkspaceLayoutStore(
               explorerSidebarPaneId,
               currentLayout.focusedPaneId,
             );
-            let pinnedAgentIdsByWorkspace = state.pinnedAgentIdsByWorkspace;
-            for (const agentId of state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? []) {
-              if (!nextState.pinnedAgentIds?.has(agentId)) {
-                pinnedAgentIdsByWorkspace = removeAgentIdFromWorkspaceSet(
-                  pinnedAgentIdsByWorkspace,
-                  normalizedWorkspaceKey,
-                  agentId,
-                );
-              }
-            }
+            const pinnedAgentIdsByWorkspace = keepWorkspaceAgentIds(
+              state.pinnedAgentIdsByWorkspace,
+              normalizedWorkspaceKey,
+              nextState.pinnedAgentIds,
+            );
+            const hiddenAgentIdsByWorkspace = keepWorkspaceAgentIds(
+              state.hiddenAgentIdsByWorkspace,
+              normalizedWorkspaceKey,
+              nextState.hiddenAgentIds,
+            );
             const sheetAgentGone = fittingSheets.length !== sheets.length;
             const layoutChanged = nextLayout !== rawLayout;
             const terminalsSettled = snapshot.terminalsSettled ?? snapshot.terminalsHydrated;
@@ -1982,6 +2004,7 @@ export function createWorkspaceLayoutStore(
             if (
               !shouldWriteLayout &&
               pinnedAgentIdsByWorkspace === state.pinnedAgentIdsByWorkspace &&
+              hiddenAgentIdsByWorkspace === state.hiddenAgentIdsByWorkspace &&
               !sheetAgentGone
             ) {
               return state;
@@ -1990,6 +2013,7 @@ export function createWorkspaceLayoutStore(
             return {
               ...(sheetAgentGone ? withSheets(state, normalizedWorkspaceKey, fittingSheets) : {}),
               pinnedAgentIdsByWorkspace,
+              hiddenAgentIdsByWorkspace,
               ...(shouldWriteLayout
                 ? withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout)
                 : {}),
@@ -2596,6 +2620,12 @@ export function createWorkspaceLayoutStore(
             layoutByWorkspace,
             pinnedAgentIdsByWorkspace: Object.fromEntries(
               Object.entries(result.data.pinnedAgentIdsByWorkspace ?? {}).map(([key, agentIds]) => [
+                key,
+                new Set(agentIds),
+              ]),
+            ),
+            hiddenAgentIdsByWorkspace: Object.fromEntries(
+              Object.entries(result.data.hiddenAgentIdsByWorkspace ?? {}).map(([key, agentIds]) => [
                 key,
                 new Set(agentIds),
               ]),

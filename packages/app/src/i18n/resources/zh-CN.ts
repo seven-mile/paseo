@@ -91,7 +91,12 @@ export const zhCN: TranslationResources = {
       openTeam: "打开 {{name}} 的团队",
       agentTeam: "智能体团队",
       noWorkers: "暂无工作者",
-      pendingSeat: "下一条 Swarm 消息送达时变更（{{reason}}）",
+      pendingSeat: {
+        adjust: "下一条消息时更改设置",
+        revive: "下一条消息时换回之前的智能体",
+        replace: "下一条消息时换用新智能体",
+        refresh: "下一条消息时更新指令",
+      },
       tasksFor: "{{name}} 的任务",
       loadingAgents: "正在加载智能体…",
       planners: "规划者",

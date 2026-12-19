@@ -91,7 +91,12 @@ export const ko: TranslationResources = {
       openTeam: "{{name}} 팀 열기",
       agentTeam: "에이전트 팀",
       noWorkers: "아직 작업자가 없습니다",
-      pendingSeat: "다음 Swarm 메시지에서 변경 ({{reason}})",
+      pendingSeat: {
+        adjust: "다음 메시지에서 설정 변경",
+        revive: "다음 메시지에서 이전 에이전트 복귀",
+        replace: "다음 메시지에서 새 에이전트로 교체",
+        refresh: "다음 메시지에서 지침 업데이트",
+      },
       tasksFor: "{{name}}의 작업",
       loadingAgents: "에이전트 불러오는 중…",
       planners: "플래너",

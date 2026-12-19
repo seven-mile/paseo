@@ -91,7 +91,12 @@ export const ru: TranslationResources = {
       openTeam: "Открыть команду {{name}}",
       agentTeam: "Команда агентов",
       noWorkers: "Исполнителей пока нет",
-      pendingSeat: "Изменится при следующем сообщении Swarm ({{reason}})",
+      pendingSeat: {
+        adjust: "Настройки изменятся при следующем сообщении",
+        revive: "Прежний агент вернётся при следующем сообщении",
+        replace: "Новый агент при следующем сообщении",
+        refresh: "Инструкции обновятся при следующем сообщении",
+      },
       tasksFor: "Задачи {{name}}",
       loadingAgents: "Загрузка агентов…",
       planners: "Планировщики",

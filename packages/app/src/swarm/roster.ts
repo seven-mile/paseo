@@ -3,6 +3,7 @@ import { z } from "zod";
 import { useFetchQuery } from "@/data/query";
 import { useInstalledPlugin } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
+import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { deliveredArtifactSchema } from "./artifact-model";
 import { SWARM_POLL_MS, parseSwarmRead, selectSwarmValue, swarmConditionalQuery } from "./sync";
 
@@ -201,4 +202,16 @@ export function useSwarmSeat(plugin: InstalledPlugin | null, seatId: string) {
     isPending: query.isPending,
     error: query.error,
   };
+}
+
+// The agent a seat tab shows, for the agent actions a tab of its kind offers (reload, copy the
+// resume command). Null for any other tab, and for a seat with no agent yet.
+export function useSeatTabAgentId(
+  serverId: string | null,
+  tab: { target: WorkspaceTabTarget } | null | undefined,
+): string | null {
+  const seatId = tab?.target.kind === "swarm_seat" ? tab.target.seatId : "";
+  const plugin = useInstalledPlugin(serverId ?? "", "paseo-swarm");
+  const { seat } = useSwarmSeat(seatId ? plugin : null, seatId);
+  return seat ? (seat.paseoAgentId ?? seat.arrivingAgentId ?? null) : null;
 }

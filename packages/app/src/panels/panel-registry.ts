@@ -20,6 +20,11 @@ export interface PanelDescriptor {
   titleState: "ready" | "loading";
   icon: ComponentType<PanelIconProps>;
   statusBucket: SidebarStateBucket | null;
+  /**
+   * Swarm fork: the agent whose conversation a tab of another kind shows, such as a seat's
+   * occupant. The tab then offers that agent's actions (reload, copy id, copy resume command).
+   */
+  agentId?: string | null;
 }
 
 export interface PanelDescriptorContext {

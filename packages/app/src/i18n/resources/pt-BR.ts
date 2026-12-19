@@ -91,7 +91,12 @@ export const ptBR: TranslationResources = {
       openTeam: "Abrir equipe de {{name}}",
       agentTeam: "Equipe de agentes",
       noWorkers: "Ainda não há executores",
-      pendingSeat: "Muda na próxima mensagem do Swarm ({{reason}})",
+      pendingSeat: {
+        adjust: "As configurações mudam na próxima mensagem",
+        revive: "O agente anterior volta na próxima mensagem",
+        replace: "Novo agente na próxima mensagem",
+        refresh: "As instruções são atualizadas na próxima mensagem",
+      },
       tasksFor: "Tarefas de {{name}}",
       loadingAgents: "Carregando agentes…",
       planners: "Planejadores",

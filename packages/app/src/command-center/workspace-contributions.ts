@@ -150,6 +150,8 @@ export interface WorkspaceCommandCenterSource {
     canShowSetup: boolean;
   };
   activeTabKind: WorkspaceTabTarget["kind"] | null;
+  /** Swarm fork: the active tab shows an agent's conversation without being its tab (a seat). */
+  activeTabShowsAgent?: boolean;
   activeTabIndex: number;
   activeTabCount: number;
   /** Null on a non-git workspace, or before gitRuntime resolves. Omits Copy branch name. */
@@ -337,7 +339,7 @@ function buildActiveTabContributions(
       }),
     );
   }
-  if (source.activeTabKind === "agent") {
+  if (source.activeTabKind === "agent" || source.activeTabShowsAgent) {
     contributions.push(
       buildQueryAction(source, {
         id: "tab:reload-current",

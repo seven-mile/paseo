@@ -238,6 +238,7 @@ import {
 import { RenderProfile } from "@/utils/render-profiler";
 import { useWorkspaceCheckoutStatus } from "@/screens/workspace/use-workspace-checkout-status";
 import { useWorkspacePullRequestDiscovery } from "@/panels/pull-request/discovery";
+import { useSeatTabAgentId } from "@/swarm/roster";
 
 const NO_SHEETS: readonly SheetTab[] = [];
 const WORKSPACE_FLOATING_PANEL_PORTAL_HOST_PREFIX = "workspace-floating-panels";
@@ -1688,6 +1689,8 @@ function WorkspaceScreenContent({
 
   const activeTabId = focusedPaneTabState.activeTabId;
   const activeTab = focusedPaneTabState.activeTab;
+  // Swarm fork: a seat tab shows its occupant's conversation and offers that agent's actions.
+  const activeSeatAgentId = useSeatTabAgentId(normalizedServerId, activeTab?.descriptor);
 
   const tabs = useMemo<WorkspaceTabDescriptor[]>(
     () => focusedPaneTabState.tabs.map((tab) => tab.descriptor),
@@ -2135,18 +2138,17 @@ function WorkspaceScreenContent({
   const handleWorkspaceCurrentTabMetadataAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
       const descriptor = activeTab?.descriptor;
+      const activeAgentId =
+        descriptor?.target.kind === "agent" ? descriptor.target.agentId : activeSeatAgentId;
       switch (invocation.actionId) {
         case "paseo/workspace.tab.rename-current":
           if (descriptor) handleRenameTab(descriptor);
           return;
         case "paseo/workspace.tab.reload-current":
-          if (descriptor?.target.kind === "agent")
-            void handleReloadAgent(descriptor.target.agentId);
+          if (activeAgentId) void handleReloadAgent(activeAgentId);
           return;
         case "paseo/workspace.tab.copy-resume-command":
-          if (descriptor?.target.kind === "agent") {
-            void handleCopyResumeCommand(descriptor.target.agentId);
-          }
+          if (activeAgentId) void handleCopyResumeCommand(activeAgentId);
           return;
         case "paseo/workspace.tab.copy-id":
           if (descriptor?.target.kind === "agent")
@@ -2161,6 +2163,7 @@ function WorkspaceScreenContent({
     },
     [
       activeTab,
+      activeSeatAgentId,
       handleCopyAgentId,
       handleCopyResumeCommand,
       handleCopyTerminalId,

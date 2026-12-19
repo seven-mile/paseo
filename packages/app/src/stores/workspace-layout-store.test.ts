@@ -593,6 +593,7 @@ describe("workspace-layout-store version 2 migration", () => {
       expect(Object.keys(persisted.state).sort()).toEqual([
         "explorerPaneIdByWorkspace",
         "explorerSidebarWidthByWorkspace",
+        "hiddenAgentIdsByWorkspace",
         "layoutByWorkspace",
         "pinnedAgentIdsByWorkspace",
         "pullRequestTabAutoOpenedByWorkspace",
@@ -639,6 +640,27 @@ describe("workspace-layout-store version 2 migration", () => {
     expect(findPaneContainingTab(reloadedLayout.root, addedTabId as string)?.id).toBe(
       reloadedExplorer?.id,
     );
+  });
+
+  // Swarm fork: closing a seat tab hides its agents; a reload must not reopen it.
+  it("restores hidden agents after a reload", async () => {
+    await persistVersionOneLayout("v0.6");
+    const first = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await first.persist.rehydrate();
+    first.getState().hideAgent(workspaceKey, "seat-agent");
+
+    await vi.waitFor(async () => {
+      const persisted = JSON.parse((await AsyncStorage.getItem("workspace-layout-state")) ?? "{}");
+      expect(persisted.state.hiddenAgentIdsByWorkspace).toEqual({
+        [workspaceKey]: ["seat-agent"],
+      });
+    });
+    const reloaded = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await reloaded.persist.rehydrate();
+
+    expect(Array.from(reloaded.getState().hiddenAgentIdsByWorkspace[workspaceKey] ?? [])).toEqual([
+      "seat-agent",
+    ]);
   });
 });
 
@@ -3553,6 +3575,7 @@ describe("workspace-layout-store actions", () => {
     expect(persisted).toEqual({
       layoutByWorkspace: { [workspaceKey]: layout },
       pinnedAgentIdsByWorkspace: {},
+      hiddenAgentIdsByWorkspace: {},
       splitSizesByWorkspace: currentState.splitSizesByWorkspace,
       explorerSidebarWidthByWorkspace: currentState.explorerSidebarWidthByWorkspace,
       explorerPaneIdByWorkspace: {},
@@ -3823,7 +3846,7 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
-  it("keeps hidden agent intents in memory per workspace without persisting them", () => {
+  it("keeps hidden agent intents per workspace and persists them", () => {
     const workspaceKey = createWorkspaceKey();
     const otherWorkspaceKey = buildWorkspaceTabPersistenceKey({
       serverId: SERVER_ID,
@@ -3857,11 +3880,43 @@ describe("workspace-layout-store actions", () => {
       pullRequestTabAutoOpenedByWorkspace: {},
       layoutByWorkspace: {},
       pinnedAgentIdsByWorkspace: {},
+      // Swarm fork: a closed seat tab hides its agents, and stays closed after a reload.
+      hiddenAgentIdsByWorkspace: { [otherWorkspaceKey as string]: ["agent-2"] },
       splitSizesByWorkspace: {},
       explorerSidebarWidthByWorkspace: {},
       explorerPaneIdByWorkspace: {},
       sidePaneIdByWorkspace: {},
     });
+  });
+
+  it("drops hidden agents that are no longer active once agents are hydrated", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.hideAgent(workspaceKey, "agent-live");
+    store.hideAgent(workspaceKey, "agent-archived");
+
+    store.reconcileTabs(workspaceKey, {
+      agentsHydrated: false,
+      terminalsHydrated: true,
+      activeAgentIds: [],
+      autoOpenAgentIds: [],
+      standaloneTerminalIds: [],
+    });
+    expect(
+      Array.from(workspaceLayoutStore.getState().hiddenAgentIdsByWorkspace[workspaceKey] ?? []),
+    ).toEqual(["agent-live", "agent-archived"]);
+
+    store.reconcileTabs(workspaceKey, {
+      agentsHydrated: true,
+      terminalsHydrated: true,
+      activeAgentIds: ["agent-live"],
+      autoOpenAgentIds: ["agent-live"],
+      standaloneTerminalIds: [],
+    });
+    const state = workspaceLayoutStore.getState();
+    expect(Array.from(state.hiddenAgentIdsByWorkspace[workspaceKey] ?? [])).toEqual(["agent-live"]);
+    const layout = state.layoutByWorkspace[workspaceKey];
+    expect(collectAllTabs(layout.root).some((tab) => tab.target.kind === "agent")).toBe(false);
   });
 
   it("convertDraftToAgent removes the draft and focuses the existing canonical agent tab", () => {

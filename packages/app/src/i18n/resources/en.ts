@@ -90,7 +90,12 @@ export const en = {
       openTeam: "Open {{name}} team",
       agentTeam: "Agent team",
       noWorkers: "No workers yet",
-      pendingSeat: "Changes at its next Swarm message ({{reason}})",
+      pendingSeat: {
+        adjust: "Settings change at its next message",
+        revive: "Earlier agent returns at its next message",
+        replace: "New agent at its next message",
+        refresh: "Instructions update at its next message",
+      },
       tasksFor: "Tasks for {{name}}",
       loadingAgents: "Loading agents…",
       planners: "Planners",

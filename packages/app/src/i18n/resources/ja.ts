@@ -91,7 +91,12 @@ export const ja: TranslationResources = {
       openTeam: "{{name}} のチームを開く",
       agentTeam: "エージェントチーム",
       noWorkers: "ワーカーはまだいません",
-      pendingSeat: "次の Swarm メッセージで変更（{{reason}}）",
+      pendingSeat: {
+        adjust: "次のメッセージで設定を変更",
+        revive: "次のメッセージで以前のエージェントが復帰",
+        replace: "次のメッセージで新しいエージェントに交代",
+        refresh: "次のメッセージで指示を更新",
+      },
       tasksFor: "{{name}} のタスク",
       loadingAgents: "エージェントを読み込み中…",
       planners: "プランナー",
