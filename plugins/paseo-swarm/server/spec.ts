@@ -109,6 +109,9 @@ function conflictOf(data: unknown, change: SeatChange, state: Readonly<SwarmStat
   if (!sameConfig(acceptedConfig, fileConfig)) {
     return `the agent of ${name} has changes that are not accepted`;
   }
+  if (change.kind === "place" && (node.host ?? null) !== (accepted?.host ?? null)) {
+    return `the host of ${name} has changes that are not accepted`;
+  }
   if (change.kind === "retire") {
     if (node.role !== accepted?.role)
       return `the role of ${name} has changes that are not accepted`;
@@ -128,8 +131,14 @@ function applyEdit(document: Document, change: SeatChange): void {
   if (change.kind === "add") {
     document.setIn(path, {
       role: change.seat.role,
+      ...(change.seat.host ? { host: change.seat.host } : {}),
       ...(Object.keys(agent).length > 0 ? { agent } : {}),
     });
+    return;
+  }
+  if (change.kind === "place") {
+    if (change.seat.host) document.setIn([...path, "host"], change.seat.host);
+    else document.deleteIn([...path, "host"]);
     return;
   }
   // Key by key, so comments inside the agent block stay with their keys.
@@ -170,6 +179,23 @@ function acceptChanges(
       continue;
     }
     if (!current) throw new Error(`Swarm seat disappeared: ${change.seat.id}`);
+    if (change.kind === "place") {
+      if (current.paseoAgentId !== null) {
+        throw new Error(`Seat ${agentQualifiedName(current)} started an agent meanwhile`);
+      }
+      const { host: _host, ...rest } = current;
+      result.push({
+        op: "put",
+        collection: "agents",
+        record: {
+          ...rest,
+          ...(change.seat.host ? { host: change.seat.host } : {}),
+          workspaceId: change.seat.workspaceId,
+          updatedAt: now,
+        },
+      });
+      continue;
+    }
     if (change.kind === "agent") {
       result.push({
         op: "put",
@@ -198,6 +224,12 @@ function isAccepted(state: Readonly<SwarmState>, intent: SpecIntent): boolean {
     const current = state.agents.find((seat) => seat.id === change.seat.id);
     if (change.kind === "add") return current !== undefined;
     if (change.kind === "retire") return current?.retired === true;
+    if (change.kind === "place") {
+      return (
+        (current?.host ?? null) === (change.seat.host ?? null) &&
+        current?.workspaceId === change.seat.workspaceId
+      );
+    }
     return sameConfig(
       definedConfig(current?.agentConfig ?? {}),
       definedConfig(change.seat.agentConfig ?? {}),

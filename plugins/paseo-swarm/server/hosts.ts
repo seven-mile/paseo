@@ -1,6 +1,6 @@
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
-import type { AgentRecord } from "../shared/models";
+import { occupantHost, type AgentRecord } from "../shared/models";
 import { store } from "./state";
 
 // A remote seat runs its agent on a connected host (docs/connected-hosts.md) while its record,
@@ -106,12 +106,18 @@ function seatRecordOf(paseoAgentId: string): AgentRecord | undefined {
     );
 }
 
-// The Paseo API that runs an agent Swarm started: its seat's host's, or this daemon's for an
-// agent of a local seat or one Swarm does not record. A seat keeps its host for life, so its past
-// occupants ran there too.
+// The Paseo API that runs an agent Swarm started: the host its occupancy recorded, or this
+// daemon's for an agent Swarm does not record. Each occupant keeps where it ran, so an earlier
+// occupant's history is still found if its seat's host is not where it ran.
 export async function agentPaseo(paseoAgentId: string, context: HostContext): Promise<PaseoApi> {
   const seat = seatRecordOf(paseoAgentId);
-  return seat ? seatPaseo(seat, context) : context.paseo;
+  if (!seat) return context.paseo;
+  const occupant =
+    seat.paseoAgentId === paseoAgentId
+      ? seat.occupant
+      : seat.pastOccupants?.find((past) => past.paseoAgentId === paseoAgentId);
+  const host = occupantHost(seat, occupant);
+  return host ? hostApi(host, context) : context.paseo;
 }
 
 // Checks, when a seat is created, that it names a host this daemon has saved and a workspace on

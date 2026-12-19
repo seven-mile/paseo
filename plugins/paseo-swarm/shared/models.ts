@@ -29,6 +29,9 @@ export const occupantSchema = z.object({
   config: agentConfigSchema,
   generation: z.number().int().nonnegative(),
   boundAt: z.string(),
+  // Where this occupant ran: a connected host's serverId, or null for this daemon. Absent on
+  // occupants bound before it was recorded, which ran wherever their seat runs.
+  host: z.string().min(1).nullable().optional(),
 });
 export type Occupant = z.infer<typeof occupantSchema>;
 
@@ -52,6 +55,7 @@ const handoverOccupantSchema = z.object({
   number: z.number().int().positive(),
   paseoAgentId: z.string(),
   config: agentConfigSchema,
+  host: z.string().min(1).nullable().optional(),
 });
 
 // A handover moves a seat from one occupant to the next. The log is only appended to. The
@@ -148,9 +152,23 @@ export function handoverLog(
 }
 
 export function handoverSide(
-  occupant: Pick<Occupant, "number" | "config"> & { paseoAgentId: string },
+  occupant: Pick<Occupant, "number" | "config" | "host"> & { paseoAgentId: string },
 ): Handover["from"] {
-  return { number: occupant.number, paseoAgentId: occupant.paseoAgentId, config: occupant.config };
+  return {
+    number: occupant.number,
+    paseoAgentId: occupant.paseoAgentId,
+    config: occupant.config,
+    ...(occupant.host !== undefined ? { host: occupant.host } : {}),
+  };
+}
+
+// Where an occupant ran: a connected host's serverId, or null for this daemon. One bound before
+// occupants recorded it ran on its seat's host, since a seat could not move then.
+export function occupantHost(
+  seat: Pick<AgentRecord, "host">,
+  occupant: Pick<Occupant, "host"> | undefined,
+): string | null {
+  return occupant?.host !== undefined ? occupant.host : (seat.host ?? null);
 }
 
 // "claude/opus" belongs to provider "claude". Modes, thinking options and feature values are
@@ -372,11 +390,13 @@ export const swarmRecordSchema = z.object({
 export type SwarmRecord = z.infer<typeof swarmRecordSchema>;
 
 // A seat change written to swarm.yaml and the accepted seats together. An add carries the new
-// seat; an agent change carries the seat with its new agentConfig; a retirement carries the seat
+// seat; an agent change carries the seat with its new agentConfig; a placement carries a seat that
+// has never had an agent with the host and workspace it now runs in; a retirement carries the seat
 // and the reason its queued mail fails with.
 export const seatChangeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("add"), seat: agentRecordSchema }),
   z.object({ kind: z.literal("agent"), seat: agentRecordSchema }),
+  z.object({ kind: z.literal("place"), seat: agentRecordSchema }),
   z.object({ kind: z.literal("retire"), seat: agentRecordSchema, reason: z.string() }),
 ]);
 export type SeatChange = z.infer<typeof seatChangeSchema>;

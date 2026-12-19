@@ -440,3 +440,64 @@ test("directory commands find the swarm from the CLI's working directory", async
     ),
   );
 });
+
+test("a host in swarm.yaml survives a rebuild: the seat waits for a workspace there", async (t) => {
+  const { up, status, file, writeFile, seat } = await setup(t);
+  const team = (gpu: string, lead = "") =>
+    [
+      "version: 1",
+      "seats:",
+      "  planner:",
+      "    role: planner",
+      "    agent: { provider: claude/opus }",
+      "    team:",
+      "      lead:",
+      `        role: supervisor${lead}`,
+      "        agent: { provider: claude/opus }",
+      "        team:",
+      `          gpu: { role: developer, ${gpu}agent: { provider: codex/gpt-6 } }`,
+    ].join("\n");
+
+  // A deployment that has never seen the seat reserves it on its host, not here.
+  writeFile(team("host: srv_sm90, "));
+  await up();
+  const gpu = seat("planner.lead.gpu")!;
+  assert.equal(gpu.host, "srv_sm90");
+  assert.equal(gpu.workspaceId, null);
+  const pending = (await status()).seats.find((entry) => entry.id === gpu.id)?.pending;
+  assert.equal(pending?.kind, "start");
+  assert.match(pending?.reason ?? "", /needs a workspace on host srv_sm90/);
+  assert.equal(parseSwarmFile(readFileSync(file, "utf8")).at(-1)?.host, "srv_sm90");
+  assert.match(renderSwarmFile([seat("planner")!, seat("planner.lead")!, gpu]), /host: srv_sm90/);
+
+  // Before it has run, the file can place it elsewhere.
+  writeFile(team("host: srv_sm89, "));
+  assert.deepEqual((await up(true)).plan.update, [
+    { seat: "planner.lead.gpu", changes: ["host srv_sm90 → srv_sm89"] },
+  ]);
+
+  // Once it has run, it stays where its agents ran.
+  await store.commit(() => [
+    {
+      op: "put",
+      collection: "agents",
+      record: { ...gpu, paseoAgentId: "gpu-agent", workspaceId: "sm90-workspace" },
+    },
+  ]);
+  assert.match(
+    (await up(true)).plan.refusals.join("\n"),
+    /planner\.lead\.gpu has run on host srv_sm90; moving a seat to host srv_sm89 is not supported/,
+  );
+  writeFile(team(""));
+  assert.match(
+    (await up(true)).plan.refusals.join("\n"),
+    /moving a seat back to this daemon is not supported/,
+  );
+
+  // Only workers run on another host.
+  writeFile(team("host: srv_sm90, ", "\n        host: srv_sm90"));
+  assert.match(
+    (await up(true)).plan.refusals.join("\n"),
+    /planner\.lead is a supervisor; only worker seats can run on another host/,
+  );
+});

@@ -775,7 +775,7 @@ function voiceToolsEnabled(
 // swarm_seat_create offers host.
 function remoteSeatGuidance(childRoleClass: SeatRoleClass): string {
   if (childRoleClass !== "worker") return "";
-  return " To run the worker on another machine, pass host, a serverId from list_hosts, with workspaceId set to a workspace on that host that you made with create_workspace and the same serverId. Its code reaches that host through git, so push the branch it checks out first. A remote worker has no swarm_* tools: it reports through the final message of each turn, which reaches you as a turn digest.";
+  return " To run the worker on another machine, pass host, a serverId from list_hosts, with workspaceId set to a workspace on that host that you made with create_workspace and the same serverId. On the first handoff to a host, find out what that environment already has and how work may move there; if that is not in your context, ask the people who know before moving anything, and reuse what you learn while it holds. A remote worker has no swarm_* tools: it reports through the final message of each turn, which reaches you as a turn digest. A seat whose status says it needs a workspace on its host is placed the same way: make the workspace there, then call this tool with the seat's name, role, host and that workspaceId.";
 }
 
 function remoteSeatShape(childRoleClass: SeatRoleClass): z.ZodRawShape {

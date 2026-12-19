@@ -14,6 +14,7 @@ import {
   handoverLog,
   handoverSide,
   mailboxMessageStatus,
+  occupantHost,
   providerFamily,
 } from "../shared/models";
 import {
@@ -367,7 +368,13 @@ async function replaceOccupant(
       if (!cwd) throw new Error(`Seat ${agentQualifiedName(stale)} has no workspace to start in`);
       await context.paseo.agents.create({ ...create, cwd });
     }
-    const occupant = { number, config, generation: stale.generation ?? 0, boundAt: now() };
+    const occupant = {
+      number,
+      config,
+      generation: stale.generation ?? 0,
+      boundAt: now(),
+      host: stale.host ?? null,
+    };
     return rebind(stale, { paseoAgentId, occupant, prompt: assembled.received }, reason, context);
   });
 }
@@ -390,7 +397,7 @@ const placing = new Map<string, Promise<string>>();
 async function placeNewSeat(seat: AgentRecord, context: SeatContext): Promise<string> {
   const name = agentQualifiedName(seat);
   // A remote seat is created with its workspace on its host; Swarm makes none there.
-  if (seat.host) throw new Error(`Seat ${name} on host ${seat.host} has no workspace there`);
+  if (seat.host) throw new Error(seatNeedsPlacement(seat)!);
   let workspaceId: string;
   if (seat.roleClass === "worker") {
     if (!seat.reportsTo)
@@ -488,7 +495,13 @@ async function startOccupant(seat: AgentRecord, context: SeatContext): Promise<v
           record: {
             ...current,
             paseoAgentId,
-            occupant: { number: 1, config, generation: current.generation ?? 0, boundAt },
+            occupant: {
+              number: 1,
+              config,
+              generation: current.generation ?? 0,
+              boundAt,
+              host: current.host ?? null,
+            },
             prompt: assembled.received,
             updatedAt: boundAt,
           },
@@ -511,7 +524,7 @@ async function reviveOccupant(
   const { paseoAgentId, retiredAt: _retired, reason: _reason, prompt, ...stamp } = past;
   return bringIn(paseoAgentId, stale.id, async () => {
     const boundAt = now();
-    const paseo = await seatPaseo(stale, context);
+    const paseo = await seatPaseo({ host: occupantHost(stale, past) ?? undefined }, context);
     await paseo.agents.ref(paseoAgentId).send(
       returnBrief({
         seat: agentQualifiedName(stale),
@@ -524,7 +537,11 @@ async function reviveOccupant(
     // An agent retired before its prompt was recorded counts as stale and gets the current one.
     return rebind(
       stale,
-      { paseoAgentId, occupant: { ...stamp, boundAt }, prompt: prompt ?? null },
+      {
+        paseoAgentId,
+        occupant: { ...stamp, boundAt, host: occupantHost(stale, past) },
+        prompt: prompt ?? null,
+      },
       reason,
       context,
     );
@@ -644,7 +661,23 @@ function promptBehind(seat: AgentRecord, plan: SeatPlan): string | null {
   }
 }
 
+// Why a seat on another host cannot start: it has no workspace there yet, as on a deployment that
+// rebuilt it from swarm.yaml. Null when it can.
+export function seatNeedsPlacement(seat: AgentRecord): string | null {
+  if (!seat.host || seat.workspaceId) return null;
+  return `Seat ${agentQualifiedName(seat)} needs a workspace on host ${seat.host}. Its manager makes one with create_workspace and that serverId, then calls swarm_seat_create again with this seat's name, role, host and workspaceId to place it. Its mail waits until then.`;
+}
+
 export function seatView(seat: AgentRecord): SeatView {
+  const placement = seatNeedsPlacement(seat);
+  if (placement) {
+    return {
+      ...seat,
+      handovers: handoverLog(seat),
+      pending: { kind: "start", reason: placement },
+      arrivingAgentId: null,
+    };
+  }
   const plan = planSeat(seat);
   const prompt = promptBehind(seat, plan);
   const arrivingAgentId = arrivingAgentOf(seat.id);

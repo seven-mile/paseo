@@ -207,8 +207,9 @@ shares its manager's workspace, and placing it places the manager first. A manag
 
 A worker seat can run on a [connected host](connected-hosts.md): `swarm_seat_create` takes `host`, a
 `serverId` from `list_hosts`, and a `workspaceId` on that host that the manager made with
-`create_workspace` and the same `serverId`. Swarm never creates a workspace there, and code reaches
-the host only through git, so the manager pushes the branch the workspace checks out. The seat's
+`create_workspace` and the same `serverId`. Swarm never creates a workspace there and assumes no
+way of moving work: the manager finds out what the host already has and how work may cross, and asks
+the people who know when that is not in its context. The seat's
 record, Tasks and mailbox stay on this daemon; every call that names its agent goes through one
 routed API per host (`server/hosts.ts`). Only workers run remotely, because a remote agent gets no
 Swarm tools: the host's daemon does not keep the swarm, and it gives a seat-labelled agent it cannot
@@ -229,6 +230,14 @@ to the seat that sent it as a `delivery-failed` notice. The agent is labelled wi
 seat's tab with the seat, mail and Tasks read from this daemon. From this daemon's team card, the
 seat opens in the host's workspace when the app has that host, and otherwise as a seat that takes
 mail and names the host.
+
+`host` is the one placement swarm.yaml keeps (`server/roster.ts`): workspaces and occupants stay
+local bindings, but a deployment that rebuilds the swarm must not run a seat meant for a GPU host on
+this daemon. A seat `up` reserves with a host waits with no workspace, and status names what it
+needs; its manager places it by calling `swarm_seat_create` again with the seat's name, role,
+`host` and `workspaceId`, which also writes a new host to the file. A seat that has had an agent
+keeps its host, and `up` refuses to move it. Each occupant records the host it ran on, so earlier
+occupants' transcripts are found where they ran.
 
 Built-ins run in process and remain active independently of `pluginsEnabled`. They are
 absent from the installed plugin list and source configuration; their client bundles

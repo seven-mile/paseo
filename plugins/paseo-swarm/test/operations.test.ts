@@ -1329,6 +1329,47 @@ test("a worker seat can run on a connected host in a workspace there; other seat
     // A remote worker is taught its own reporting path, not the Swarm tools it lacks.
     assert.match(standing, /The final message of each turn is your report/);
     assert.doesNotMatch(standing, /swarm_task_deliver|swarm_seat_read/);
+
+    // swarm.yaml keeps the host, so a rebuild places the seat there rather than here.
+    const directory = resolveSwarm({ swarmId: remote.swarmId }).directory;
+    assert.match(
+      readFileSync(join(directory, "swarm.yaml"), "utf8"),
+      /riscv:[\s\S]*host: srv_riscv/,
+    );
+
+    // A rebuilt deployment has the seat with no workspace there. Its manager makes one and places
+    // the same seat by creating it again; a different role is refused.
+    const rebuilt = store.read().agents.find((seat) => seat.id === remote.id)!;
+    await store.commit(() => [
+      { op: "put", collection: "agents", record: { ...rebuilt, workspaceId: null } },
+    ]);
+    assert.match(
+      seatView({ ...rebuilt, workspaceId: null }).pending?.reason ?? "",
+      /swarm_seat_create again/,
+    );
+    await assert.rejects(
+      create({
+        name: "riscv",
+        role: "reviewer",
+        host: "srv_riscv",
+        workspaceId: "riscv-workspace",
+      }),
+      /pass the same role to place it/,
+    );
+    remoteWorkspaces.add("riscv-workspace-2");
+    const placed = await create({
+      name: "riscv",
+      host: "srv_riscv",
+      workspaceId: "riscv-workspace-2",
+    });
+    assert.equal(placed.id, remote.id);
+    assert.equal(placed.workspaceId, "riscv-workspace-2");
+    assert.equal(store.read().agents.filter((seat) => seat.name === "riscv").length, 1);
+    // A placed seat is not placed again.
+    await assert.rejects(
+      create({ name: "riscv", host: "srv_riscv", workspaceId: "riscv-workspace" }),
+      /already exists/,
+    );
   } finally {
     if (previousHome === undefined) delete process.env.PASEO_HOME;
     else process.env.PASEO_HOME = previousHome;
