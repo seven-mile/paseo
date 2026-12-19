@@ -163,3 +163,21 @@ test("release-swarm.yml publishes every platform in one release after all builds
   assert.match(publishSteps, /swarm-release-notes\.mjs --repo/);
   assert.match(publishSteps, /releases\/assets\/\$id/);
 });
+
+test("release-swarm.yml checks out before downloading artifacts in every job", () => {
+  // actions/checkout empties a workspace without .git, so a later checkout deletes the downloads.
+  const parsed = loadYaml(readFileSync(workflowUrl, "utf8"));
+  for (const [name, job] of Object.entries(parsed.jobs)) {
+    const uses = job.steps.map((step) => step.uses ?? "");
+    const lastCheckout = uses.findLastIndex((use) => use.startsWith("actions/checkout@"));
+    const firstDownload = uses.findIndex((use) => use.startsWith("actions/download-artifact@"));
+    if (firstDownload !== -1) {
+      assert.ok(
+        lastCheckout < firstDownload,
+        `${name}: actions/checkout must come before actions/download-artifact`,
+      );
+    }
+  }
+  const publishUses = parsed.jobs.publish.steps.map((step) => step.uses ?? "");
+  assert.ok(publishUses.some((use) => use.startsWith("actions/download-artifact@")));
+});
