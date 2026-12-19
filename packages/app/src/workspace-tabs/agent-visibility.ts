@@ -1,7 +1,7 @@
 import type { Agent } from "@/stores/session-store";
 import type { WorkspaceTabSnapshot } from "@/stores/workspace-layout-actions";
 import { isWorkspaceRootAgent } from "@/subagents/policies";
-import { seatIdOfAgent } from "@/swarm/seat-labels";
+import { seatTargetOfAgent } from "@/swarm/seat-labels";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 import type { WorkspaceTabTarget } from "./model";
 import { workspaceTabTargetsEqual } from "./identity";
@@ -47,8 +47,8 @@ export function deriveWorkspaceAgentVisibility(input: {
       activeAgentIds.add(agent.id);
       if (shouldAutoOpenAgent({ agent, sessionAgents, agentDetails })) {
         autoOpenCandidates.push(agent);
-        const seatId = seatIdOfAgent(agent);
-        if (seatId) autoOpenTargetByAgentId.set(agent.id, { kind: "swarm_seat", seatId });
+        const seatTarget = seatTargetOfAgent(agent);
+        if (seatTarget) autoOpenTargetByAgentId.set(agent.id, seatTarget);
       }
     }
   }

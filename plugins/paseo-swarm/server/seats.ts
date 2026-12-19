@@ -24,6 +24,7 @@ import {
   standingPrompt,
   takeoverBrief,
 } from "./prompts";
+import { agentPaseo, seatPaseo, selfServerId } from "./hosts";
 import { readPwa, type PwaFiles } from "./pwa";
 import {
   adjustedConfig,
@@ -50,12 +51,19 @@ const SEAT_ID_LABEL = "paseo-swarm.seat-id";
 // its runtime outlive the tab, and Stop and Archive stay explicit. The label stays when the agent
 // leaves its seat, since Swarm still manages its history. Paseo's TAB_CLOSE_LABEL contract.
 const TAB_CLOSE_LABEL = "paseo.tab-close";
+// On an agent that runs on a connected host, the serverId of this daemon, which keeps its seat.
+// Clients that open the agent's workspace on that host read the seat from here.
+const ROSTER_SERVER_LABEL = "paseo-swarm.roster-server-id";
 
-function seatLabels(seat: AgentRecord): Record<string, string> {
+async function seatLabels(
+  seat: AgentRecord,
+  context: SeatContext,
+): Promise<Record<string, string>> {
   return {
     [SEAT_LABEL]: `${swarmOf(seat).id}/${agentQualifiedName(seat)}`,
     [SEAT_ID_LABEL]: seat.id,
     [TAB_CLOSE_LABEL]: "layout-only",
+    ...(seat.host ? { [ROSTER_SERVER_LABEL]: await selfServerId(context) } : {}),
   };
 }
 
@@ -112,7 +120,7 @@ function assertRoleClass(
 // Creation, refresh and replacement all assemble from the swarm's accepted PWA, so each gives an
 // agent what a new agent with the same identity would get, and none reads a file not yet accepted.
 export function assemblePrompt(
-  agent: Pick<AgentRecord, "name" | "qualifiedName" | "roleClass" | "role" | "reportsTo">,
+  agent: Pick<AgentRecord, "name" | "qualifiedName" | "roleClass" | "role" | "reportsTo" | "host">,
   files: PwaFiles,
 ) {
   const pwa = readPwa(files, agent.role);
@@ -194,7 +202,8 @@ export async function observedConfig(
   paseoAgentId: string,
   context: SeatContext,
 ): Promise<AgentConfig> {
-  const snapshot = (await context.paseo.agents.ref(paseoAgentId).refresh())?.agent;
+  const paseo = await agentPaseo(paseoAgentId, context);
+  const snapshot = (await paseo.agents.ref(paseoAgentId).refresh())?.agent;
   if (!snapshot) return {};
   return definedConfig({
     provider: snapshot.model ? `${snapshot.provider}/${snapshot.model}` : snapshot.provider,
@@ -208,7 +217,8 @@ export async function observedConfig(
 // rather than replacing an agent that may be mid-turn.
 export async function occupantRunning(seat: AgentRecord, context: SeatContext): Promise<boolean> {
   if (seat.paseoAgentId === null) return false;
-  const snapshot = (await context.paseo.agents.ref(seat.paseoAgentId).refresh())?.agent;
+  const paseo = await seatPaseo(seat, context);
+  const snapshot = (await paseo.agents.ref(seat.paseoAgentId).refresh())?.agent;
   return snapshot?.status === "running";
 }
 
@@ -228,11 +238,12 @@ function requeueUnconsumed(paseoAgentId: string): MailboxMessage[] {
 
 async function retireOldAgent(paseoAgentId: string, context: SeatContext): Promise<void> {
   try {
+    const paseo = await agentPaseo(paseoAgentId, context);
     // Archiving cascades to Paseo children, which would take a supervisor's workers with it.
     const children: string[] = [];
     let cursor: string | undefined;
     do {
-      const page = await context.paseo.agents.list({
+      const page = await paseo.agents.list({
         filter: { includeArchived: false },
         page: { limit: 200, ...(cursor ? { cursor } : {}) },
       });
@@ -241,8 +252,8 @@ async function retireOldAgent(paseoAgentId: string, context: SeatContext): Promi
       }
       cursor = page.pageInfo.nextCursor ?? undefined;
     } while (cursor);
-    for (const child of children) await context.paseo.agents.ref(child).detach();
-    await context.paseo.agents.ref(paseoAgentId).archive();
+    for (const child of children) await paseo.agents.ref(child).detach();
+    await paseo.agents.ref(paseoAgentId).archive();
   } catch (error) {
     // The seat no longer points at it, so nothing will wake it; leave it for manual cleanup.
     const detail = error instanceof Error ? error.message : String(error);
@@ -345,11 +356,12 @@ async function replaceOccupant(
     agentId: paseoAgentId,
     config: { ...config, provider: config.provider!, systemPrompt },
     title: stale.name,
-    labels: seatLabels(stale),
+    labels: await seatLabels(stale, context),
   };
   return bringIn(paseoAgentId, stale.id, async () => {
     if (stale.workspaceId) {
-      await context.paseo.workspaces.ref(stale.workspaceId).agents.create(create);
+      const paseo = await seatPaseo(stale, context);
+      await paseo.workspaces.ref(stale.workspaceId).agents.create(create);
     } else {
       const cwd = (await context.paseo.agents.ref(occupantId(stale)).refresh())?.agent.cwd;
       if (!cwd) throw new Error(`Seat ${agentQualifiedName(stale)} has no workspace to start in`);
@@ -377,6 +389,8 @@ const placing = new Map<string, Promise<string>>();
 
 async function placeNewSeat(seat: AgentRecord, context: SeatContext): Promise<string> {
   const name = agentQualifiedName(seat);
+  // A remote seat is created with its workspace on its host; Swarm makes none there.
+  if (seat.host) throw new Error(`Seat ${name} on host ${seat.host} has no workspace there`);
   let workspaceId: string;
   if (seat.roleClass === "worker") {
     if (!seat.reportsTo)
@@ -452,7 +466,8 @@ async function startOccupant(seat: AgentRecord, context: SeatContext): Promise<v
   const assembled = assemblePrompt(seat, swarmOf(seat).source.files);
   const paseoAgentId = randomUUID();
   await bringIn(paseoAgentId, seat.id, async () => {
-    await context.paseo.workspaces.ref(workspaceId).agents.create({
+    const paseo = await seatPaseo(seat, context);
+    await paseo.workspaces.ref(workspaceId).agents.create({
       agentId: paseoAgentId,
       config: {
         ...config,
@@ -460,7 +475,7 @@ async function startOccupant(seat: AgentRecord, context: SeatContext): Promise<v
         systemPrompt: standingPrompt({ pwa: assembled.pwa, agent: seat }),
       },
       title: seat.name,
-      labels: seatLabels(seat),
+      labels: await seatLabels(seat, context),
     });
     const boundAt = now();
     await store.commit((state) => {
@@ -496,7 +511,8 @@ async function reviveOccupant(
   const { paseoAgentId, retiredAt: _retired, reason: _reason, prompt, ...stamp } = past;
   return bringIn(paseoAgentId, stale.id, async () => {
     const boundAt = now();
-    await context.paseo.agents.ref(paseoAgentId).send(
+    const paseo = await seatPaseo(stale, context);
+    await paseo.agents.ref(paseoAgentId).send(
       returnBrief({
         seat: agentQualifiedName(stale),
         occupant: past.number,
@@ -520,7 +536,8 @@ async function adjustOccupant(
   plan: Extract<SeatPlan, { kind: "adjust" }>,
   context: SeatContext,
 ): Promise<void> {
-  await context.paseo.agents.ref(occupantId(seat)).applyConfig(plan.apply);
+  const paseo = await seatPaseo(seat, context);
+  await paseo.agents.ref(occupantId(seat)).applyConfig(plan.apply);
   await store.commit((state) => {
     const current = state.agents.find((agent) => agent.id === seat.id);
     if (!current || current.paseoAgentId !== seat.paseoAgentId) return [];
@@ -546,7 +563,8 @@ export async function refreshStalePrompt(seat: AgentRecord, context: SeatContext
   const assembled = assemblePrompt(seat, swarmOf(seat).source.files);
   if (seat.prompt?.revision === assembled.received.revision) return;
   // The same messageId for the same revision, so a retry after a lost reply is not sent twice.
-  await context.paseo.agents
+  const paseo = await seatPaseo(seat, context);
+  await paseo.agents
     .ref(seat.paseoAgentId)
     .send(refreshedPrompt({ pwa: assembled.pwa, agent: seat, changed: true }), {
       messageId: `prompt-refresh-${seat.paseoAgentId}-${assembled.received.revision}`,
@@ -1014,7 +1032,8 @@ export async function readSeatHistory(
 ): Promise<SeatHistory> {
   const { seat, occupant } = resolveSeatHistoryOccupant(input);
   const cursor = input.before ? (JSON.parse(input.before) as { epoch: string; seq: number }) : null;
-  const page = await context.paseo.agents.ref(occupant.paseoAgentId).timeline.refetch({
+  const paseo = await seatPaseo(seat, context);
+  const page = await paseo.agents.ref(occupant.paseoAgentId).timeline.refetch({
     direction: cursor ? "before" : "tail",
     ...(cursor ? { cursor } : {}),
     limit: input.limit,
@@ -1093,7 +1112,7 @@ export async function readSeatHistoryEntry(
   const { seat, occupant } = resolveSeatHistoryOccupant(input);
   const seatLabel = agentQualifiedName(seat);
   const target = parseEntryId(input.entryId);
-  const timeline = context.paseo.agents.ref(occupant.paseoAgentId).timeline;
+  const timeline = (await seatPaseo(seat, context)).agents.ref(occupant.paseoAgentId).timeline;
 
   const findTarget = (entries: ReadonlyArray<Record<string, unknown>>) => {
     let byStart: Record<string, unknown> | undefined;

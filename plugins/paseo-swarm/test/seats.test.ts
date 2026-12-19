@@ -998,6 +998,43 @@ test("a reserved seat starts its agent on its first message, held while the star
   assert.deepEqual(fake.openedIn, [[fake.created(1), "dev"]]);
 });
 
+test("a worker seat on a connected host starts its agent there, labeled with the host that keeps it", async (t) => {
+  const { call } = setup(t);
+  const fake = fakePaseo();
+  await seed(fake, [supervisor]);
+  const opened: string[] = [];
+  (fake.context.paseo as unknown as { hosts: unknown }).hosts = {
+    async list() {
+      return { self: { serverId: "srv_home", label: "home" }, hosts: [] };
+    },
+    async client(serverId: string) {
+      opened.push(serverId);
+      // The host's routed API; the fake serves both daemons.
+      return { ...fake.context.paseo, async dispose() {} };
+    },
+  };
+  const reserved: AgentRecord = {
+    ...worker,
+    swarmId: seat(supervisor.id).swarmId,
+    paseoAgentId: null,
+    occupant: undefined,
+    host: "srv_riscv",
+    workspaceId: "riscv-workspace",
+    agentConfig: { provider: "fast/small", modeId: "build" },
+  };
+  await store.commit(() => [{ op: "put", collection: "agents", record: reserved }]);
+  await call(
+    sendMessageRpc,
+    { recipientName: "dev", senderName: "lead", actorName: "lead", body: "Run the tests" },
+    fake.context,
+  );
+  assert.equal(seat(worker.id).paseoAgentId, fake.created(1));
+  assert.equal(fake.creations[0].workspaceId, "riscv-workspace");
+  assert.equal(fake.creations[0].labels?.["paseo-swarm.seat-id"], worker.id);
+  assert.equal(fake.creations[0].labels?.["paseo-swarm.roster-server-id"], "srv_home");
+  assert.deepEqual([...new Set(opened)], ["srv_riscv"]);
+});
+
 test("a seat with no agent yet takes the edits it could still start from", async (t) => {
   const { call } = setup(t);
   const fake = fakePaseo();

@@ -48,7 +48,9 @@ export type WorkspaceTabTarget =
   | { kind: "changes_tree" }
   | { kind: "files" }
   | { kind: "swarm_tasks"; instance?: "main" | "explorer" }
-  | { kind: "swarm_seat"; seatId: string }
+  // rosterServerId names the host that keeps the seat's swarm, when that is not the host of the
+  // workspace the tab is in: a worker seat whose agent runs on a connected host.
+  | { kind: "swarm_seat"; seatId: string; rosterServerId?: string }
   | { kind: "pull_request" }
   | WorkspaceFileTabTarget
   | WorkspaceWorkingDiffTabTarget

@@ -205,6 +205,31 @@ fails to start rather than share the project's checkout when Paseo cannot create
 shares its manager's workspace, and placing it places the manager first. A manager can pass the
 `workspaceId` of a workspace it made instead; it holds only the manager and its reports.
 
+A worker seat can run on a [connected host](connected-hosts.md): `swarm_seat_create` takes `host`, a
+`serverId` from `list_hosts`, and a `workspaceId` on that host that the manager made with
+`create_workspace` and the same `serverId`. Swarm never creates a workspace there, and code reaches
+the host only through git, so the manager pushes the branch the workspace checks out. The seat's
+record, Tasks and mailbox stay on this daemon; every call that names its agent goes through one
+routed API per host (`server/hosts.ts`). Only workers run remotely, because a remote agent gets no
+Swarm tools: the host's daemon does not keep the swarm, and it gives a seat-labelled agent it cannot
+find a worker's native tools. Its standing prompt replaces the Swarm settings with one reporting
+path, the final message of each turn, which reaches its manager in the turn digest. The host
+forwards no turn hooks, so after each delivery Swarm waits on the
+agent through that host (`server/remote-turns.ts`) and runs the same turn-end steps a hook would,
+except artifact copies: the files are on the host. Delivered mail a restart left unconsumed is
+waited on again at the first request or hook, and mail it left queued for a remote seat is sent then. A host running upstream Paseo, which lacks the
+seat-label check, gives the agent every native tool.
+
+A send that cannot reach the host (`hostUnreachable` in `server/hosts.ts`) spends no delivery
+attempt: the mail stays queued, flushes skip that host until its retry time, and a timer in
+`server/mailbox.ts` flushes again with backoff whether or not a view is open. Only a send the host
+answers with an error counts toward the attempt limit, and a message that fails for good comes back
+to the seat that sent it as a `delivery-failed` notice. The agent is labelled with this daemon's
+`serverId` (`paseo-swarm.roster-server-id`), so the app opens it in the host's workspace as the
+seat's tab with the seat, mail and Tasks read from this daemon. From this daemon's team card, the
+seat opens in the host's workspace when the app has that host, and otherwise as a seat that takes
+mail and names the host.
+
 Built-ins run in process and remain active independently of `pluginsEnabled`. They are
 absent from the installed plugin list and source configuration; their client bundles
 appear in the plugin catalog. After editing one, use `paseo plugin reload <id>` to

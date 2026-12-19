@@ -37,7 +37,8 @@ Agent MCP discovers destination IDs with `list_hosts`. `create_workspace`, `list
 Remote creation requires a destination workspace and explicit provider/model. Caller filesystem
 defaults apply only on the calling daemon. Prompting a remote agent leaves existing subscriptions
 untouched and reports `subscribed: true | false`. Remote agent lists have no caller-directory
-default; pass `cwd` to filter them.
+default; pass `cwd` to filter them. A Swarm worker seat can run on a connected host too; see
+[Swarm seat placement](plugins.md).
 
 The parent’s Subagents track shows qualified children across connected hosts. Opening a child uses
 the ordinary conversation on the destination's session. The runtime selects among that host's

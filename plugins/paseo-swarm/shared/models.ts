@@ -82,6 +82,9 @@ export const agentRecordSchema = z.object({
   reportsTo: z.string().nullable(),
   workspaceId: z.string().nullable(),
   projectId: z.string().optional(),
+  // The connected host (its serverId) whose daemon runs this seat's agents, workspace included.
+  // Absent for a seat that runs here. Fixed when the seat is created.
+  host: z.string().min(1).optional(),
   // The standing prompt the agent last received, at creation or through a refresh.
   prompt: receivedPromptSchema.optional(),
   // Desired state. Reset bumps generation, so no agent from before the reset is reused.

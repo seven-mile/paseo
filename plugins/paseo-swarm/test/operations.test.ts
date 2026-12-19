@@ -12,6 +12,8 @@ import type {
 import contribute from "../index.server";
 import { forgetRunningTurns } from "../server/mailbox";
 import { notifyManager, registerOperations } from "../server/operations";
+import { assertRemoteSeat } from "../server/hosts";
+import { standingPrompt } from "../server/prompts";
 import { assemblePrompt, seatView } from "../server/seats";
 import { pwaFilesRevision, readPwaFiles } from "../server/pwa";
 import { createSwarm, resolveSwarm, swarmForProject } from "../server/swarms";
@@ -1209,4 +1211,139 @@ test("prompt refresh re-assembles the standing prompt and records the received r
     else process.env.PASEO_SWARM_PWA_ROOT = previousPwa;
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("a worker seat can run on a connected host in a workspace there; other seats cannot", async () => {
+  const home = mkdtempSync(join(tmpdir(), "swarm-operations-"));
+  const previousHome = process.env.PASEO_HOME;
+  const previousPwa = process.env.PASEO_SWARM_PWA_ROOT;
+  process.env.PASEO_HOME = home;
+  process.env.PASEO_SWARM_PWA_ROOT = resolve(__dirname, "../pwa/pr-workflow");
+  const supervisor: AgentRecord = {
+    id: "supervisor-record",
+    paseoAgentId: "supervisor-agent",
+    name: "supervisor",
+    qualifiedName: "supervisor",
+    aliases: [],
+    roleClass: "supervisor",
+    role: "supervisor",
+    reportsTo: null,
+    workspaceId: "supervisor-workspace",
+    projectId: "project",
+    retired: false,
+    createdAt: "2026-10-06T00:00:00Z",
+    updatedAt: "2026-10-06T00:00:00Z",
+  };
+  const seeded = emptyState();
+  seeded.agents.push(supervisor);
+  await seed(seeded);
+  const handlers = new Map<string, (input: never, context: PluginHandlerContext) => unknown>();
+  registerOperations({
+    handle(contract, handler) {
+      handlers.set(contract.name, handler);
+    },
+  } as Pick<PluginServerContext, "handle">);
+  const remoteWorkspaces = new Set(["riscv-workspace"]);
+  const context = {
+    paseo: {
+      projects: {
+        async list() {
+          return { projects: [{ projectId: "project", projectRootPath: home }] };
+        },
+      },
+      workspaces: {
+        ref: (workspaceId: string) => ({
+          async refresh() {
+            return workspaceId === "supervisor-workspace" ? { projectId: "project" } : null;
+          },
+        }),
+      },
+      hosts: {
+        async list() {
+          return {
+            self: { serverId: "srv_home", label: "home" },
+            hosts: [{ serverId: "srv_riscv", enabled: true, status: "online" }],
+          };
+        },
+        async client(serverId: string) {
+          assert.equal(serverId, "srv_riscv");
+          return {
+            async dispose() {},
+            workspaces: {
+              ref: (workspaceId: string) => ({
+                async refresh() {
+                  return remoteWorkspaces.has(workspaceId) ? { id: workspaceId } : null;
+                },
+              }),
+            },
+          };
+        },
+      },
+    },
+  } as unknown as PluginHandlerContext;
+  const create = (input: Record<string, unknown>) =>
+    handlers.get(createSeatRpc.name)!(
+      createSeatRpc.input.parse({
+        roleClass: "worker",
+        role: "developer",
+        actorName: "supervisor",
+        provider: "codex/gpt-6.1-sol",
+        ...input,
+      }) as never,
+      context,
+    ) as Promise<AgentRecord>;
+  try {
+    await assert.rejects(
+      create({ name: "no-workspace", host: "srv_riscv" }),
+      /needs workspaceId: a workspace on that host/,
+    );
+    await assert.rejects(
+      create({ name: "unknown-host", host: "srv_mips", workspaceId: "riscv-workspace" }),
+      /Unknown host srv_mips/,
+    );
+    await assert.rejects(
+      create({ name: "self-host", host: "srv_home", workspaceId: "riscv-workspace" }),
+      /is this daemon/,
+    );
+    await assert.rejects(
+      create({ name: "missing-workspace", host: "srv_riscv", workspaceId: "gone" }),
+      /has no workspace gone/,
+    );
+    assert.equal(store.read().agents.length, 1);
+
+    const remote = await create({
+      name: "riscv",
+      host: "srv_riscv",
+      workspaceId: "riscv-workspace",
+    });
+    assert.equal(remote.host, "srv_riscv");
+    assert.equal(remote.workspaceId, "riscv-workspace");
+    assert.equal(remote.projectId, "project");
+    assert.equal(store.read().agents.find((seat) => seat.id === remote.id)?.host, "srv_riscv");
+    const prompt = assemblePrompt(remote, resolveSwarm({ swarmId: remote.swarmId }).source.files);
+    const standing = standingPrompt({
+      pwa: prompt.pwa,
+      agent: remote,
+    });
+    assert.match(standing, /You run on the connected host srv_riscv/);
+    // A remote worker is taught its own reporting path, not the Swarm tools it lacks.
+    assert.match(standing, /The final message of each turn is your report/);
+    assert.doesNotMatch(standing, /swarm_task_deliver|swarm_seat_read/);
+  } finally {
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
+    if (previousPwa === undefined) delete process.env.PASEO_SWARM_PWA_ROOT;
+    else process.env.PASEO_SWARM_PWA_ROOT = previousPwa;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("only workers can run on another host", async () => {
+  await assert.rejects(
+    assertRemoteSeat(
+      { host: "srv_riscv", roleClass: "supervisor", workspaceId: "w", name: "lead" },
+      { paseo: {} } as unknown as PluginHandlerContext,
+    ),
+    /Only worker seats can run on another host/,
+  );
 });
