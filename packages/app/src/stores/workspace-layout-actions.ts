@@ -2755,5 +2755,23 @@ export function reconcileWorkspaceTabs(
     ...state,
     layout: nextLayout,
     pinnedAgentIds,
+    hiddenAgentIds: pruneHiddenAgentIds({
+      hiddenAgentIds,
+      activeAgentIds,
+      agentsHydrated: snapshot.agentsHydrated,
+    }),
   };
+}
+
+// Hidden ids persist, so an agent that left the workspace or was archived drops out once agents
+// are hydrated instead of piling up.
+function pruneHiddenAgentIds(input: {
+  hiddenAgentIds: Set<string>;
+  activeAgentIds: Set<string>;
+  agentsHydrated: boolean;
+}): Set<string> {
+  if (!input.agentsHydrated) {
+    return input.hiddenAgentIds;
+  }
+  return new Set([...input.hiddenAgentIds].filter((agentId) => input.activeAgentIds.has(agentId)));
 }

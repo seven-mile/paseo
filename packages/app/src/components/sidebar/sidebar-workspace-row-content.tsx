@@ -76,10 +76,13 @@ export function SidebarWorkspaceRowFrame({
   isEditingTitle = false,
   isSelectionMode = false,
   showArchiveIndicator = false,
+  hoverCardSuppressed = false,
   children,
 }: {
   workspace: SidebarWorkspaceEntry;
   isDragging?: boolean;
+  /** Swarm fork: a control in the row opens its own hover card, which this one would cover. */
+  hoverCardSuppressed?: boolean;
   /** Hover would fade the kebab in over the title being edited and open the hover card. */
   isEditingTitle?: boolean;
   /** Hover cards would cover neighbouring rows while the user clicks through a selection. */
@@ -133,7 +136,13 @@ export function SidebarWorkspaceRowFrame({
       workspace={workspace}
       prHint={workspace.prHint}
       isDragging={isDragging}
-      disabled={contextMenuOpen || isEditingTitle || isSelectionMode || showArchiveIndicator}
+      disabled={
+        contextMenuOpen ||
+        isEditingTitle ||
+        isSelectionMode ||
+        showArchiveIndicator ||
+        hoverCardSuppressed
+      }
     >
       {content}
     </WorkspaceHoverCard>
@@ -227,6 +236,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   showShortcutBadge = false,
   reserveIdleStatusIndicatorSpace = true,
   titleEditor = null,
+  title,
   children,
 }: {
   workspace: SidebarWorkspaceRowSubject;
@@ -252,12 +262,15 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
   titleEditor?: ReactNode;
+  /** Swarm fork: the name of what the row stands for, in place of the workspace's. */
+  title?: string;
   children?: ReactNode;
 }) {
   const {
     settings: { workspaceTitleSource },
   } = useAppSettings();
-  const workspaceLabel = resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
+  const workspaceLabel =
+    title ?? resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);

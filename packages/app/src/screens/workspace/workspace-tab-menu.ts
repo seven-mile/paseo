@@ -76,6 +76,8 @@ interface BuildWorkspaceTabMenuEntriesInput {
   index: number;
   tabCount: number;
   menuTestIDBase: string;
+  /** The agent the tab shows; an agent tab's own agent. See WorkspaceTabPresentation.agentId. */
+  agentId?: string | null;
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
@@ -90,6 +92,7 @@ interface BuildWorkspaceTabMenuEntriesInput {
 
 interface BuildWorkspaceDesktopTabActionsInput {
   tab: WorkspaceTabDescriptor;
+  agentId?: string | null;
   index: number;
   tabCount: number;
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
@@ -196,13 +199,14 @@ export function buildWorkspaceTabMenuEntries(
     onCloseOtherTabs,
   } = input;
   const labels = input.labels ?? DEFAULT_WORKSPACE_TAB_MENU_LABELS;
+  // Swarm fork: a seat tab shows its occupant's conversation, so it offers the agent's actions.
+  const agentId = tab.target.kind === "agent" ? tab.target.agentId : (input.agentId ?? null);
   const isFirstTab = index === 0;
   const isLastTab = index === tabCount - 1;
   const isOnlyTab = tabCount <= 1;
   const entries: WorkspaceTabMenuEntry[] = [];
 
-  if (tab.target.kind === "agent") {
-    const { agentId } = tab.target;
+  if (agentId) {
     entries.push({
       kind: "item",
       key: "copy-resume-command",
@@ -297,8 +301,7 @@ export function buildWorkspaceTabMenuEntries(
       void onCloseOtherTabs(tab.tabId);
     },
   });
-  if (tab.target.kind === "agent") {
-    const { agentId } = tab.target;
+  if (agentId) {
     entries.push({
       kind: "item",
       key: "reload-agent",
@@ -337,6 +340,7 @@ export function buildWorkspaceDesktopTabActions(
       index: input.index,
       tabCount: input.tabCount,
       menuTestIDBase: contextMenuTestId,
+      agentId: input.agentId,
       onCopyResumeCommand: input.onCopyResumeCommand,
       onCopyAgentId: input.onCopyAgentId,
       onCopyTerminalId: input.onCopyTerminalId,

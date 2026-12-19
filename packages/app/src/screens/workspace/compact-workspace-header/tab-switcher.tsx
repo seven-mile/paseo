@@ -266,23 +266,44 @@ function MobileWorkspaceTabOption({
     [t],
   );
   const menuTestIDBase = `workspace-tab-menu-${tab.tabId}`;
-  const menuEntries = buildWorkspaceTabMenuEntries({
-    surface: "mobile",
-    tab,
-    index: tabIndex,
-    tabCount,
-    menuTestIDBase,
-    onCopyResumeCommand,
-    onCopyAgentId,
-    onCopyTerminalId,
-    onReloadAgent,
-    onRenameTab,
-    onCloseTab,
-    onCloseTabsBefore: onCloseTabsAbove,
-    onCloseTabsAfter: onCloseTabsBelow,
-    onCloseOtherTabs,
-    labels: tabMenuLabels,
-  });
+  // The agent a tab shows is known once its presentation resolves.
+  const buildMenuEntries = useCallback(
+    (agentId: string | null) =>
+      buildWorkspaceTabMenuEntries({
+        surface: "mobile",
+        tab,
+        agentId,
+        index: tabIndex,
+        tabCount,
+        menuTestIDBase,
+        onCopyResumeCommand,
+        onCopyAgentId,
+        onCopyTerminalId,
+        onReloadAgent,
+        onRenameTab,
+        onCloseTab,
+        onCloseTabsBefore: onCloseTabsAbove,
+        onCloseTabsAfter: onCloseTabsBelow,
+        onCloseOtherTabs,
+        labels: tabMenuLabels,
+      }),
+    [
+      tab,
+      tabIndex,
+      tabCount,
+      menuTestIDBase,
+      onCopyResumeCommand,
+      onCopyAgentId,
+      onCopyTerminalId,
+      onReloadAgent,
+      onRenameTab,
+      onCloseTab,
+      onCloseTabsAbove,
+      onCloseTabsBelow,
+      onCloseOtherTabs,
+      tabMenuLabels,
+    ],
+  );
 
   const fallbackLabels = useMemo(
     () => ({
@@ -315,12 +336,21 @@ function MobileWorkspaceTabOption({
         onPress={onPress}
         menuTestIDBase={menuTestIDBase}
         fallbackLabel={fallbackLabel}
-        menuEntries={menuEntries}
+        menuEntries={buildMenuEntries(presentation.agentId ?? null)}
         openWith={openWith}
         fileMenu={fileMenu}
       />
     ),
-    [selected, active, onPress, menuTestIDBase, fallbackLabel, menuEntries, openWith, fileMenu],
+    [
+      selected,
+      active,
+      onPress,
+      menuTestIDBase,
+      fallbackLabel,
+      buildMenuEntries,
+      openWith,
+      fileMenu,
+    ],
   );
 
   return (

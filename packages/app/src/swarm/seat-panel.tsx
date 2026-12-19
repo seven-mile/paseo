@@ -891,6 +891,7 @@ function useSeatPanelDescriptor(
           attentionReason: state.attentionReason,
         })
       : null,
+    agentId,
   };
 }
 

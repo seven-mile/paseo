@@ -61,8 +61,26 @@ import {
 import { useSidebarWorkspaceSwitch } from "./sidebar-workspace-switch-context";
 import type { SidebarRowPlacement } from "./types";
 
+/**
+ * Swarm fork: the row as it stands for something that lives in the workspace, such as the Swarm
+ * seat that works there. It keeps the workspace's status, git details and menu, under the stand-in's
+ * name, and opens what the stand-in names. Renaming the workspace, selecting it and its shortcut
+ * number belong to the Classical list, so a stand-in row leaves them out.
+ */
+export interface SidebarWorkspaceRowStandIn {
+  title: string;
+  onOpen: () => void;
+  /**
+   * Controls drawn at the end of the title line, after the row's time or diff, so the hover
+   * actions that cover that slot leave them reachable.
+   */
+  accessory?: ReactNode;
+  testID?: string;
+}
+
 export interface SidebarWorkspaceRowProps {
   row: SidebarRowPlacement;
+  standIn?: SidebarWorkspaceRowStandIn;
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
   reserveIdleStatusIndicatorSpace?: boolean;
   drag?: () => void;
@@ -78,6 +96,7 @@ export interface SidebarWorkspaceRowProps {
  */
 export const SidebarWorkspaceRow = memo(function SidebarWorkspaceRow({
   row,
+  standIn,
   onToggleWorkspacePin,
   reserveIdleStatusIndicatorSpace = true,
   drag,
@@ -89,6 +108,7 @@ export const SidebarWorkspaceRow = memo(function SidebarWorkspaceRow({
   return (
     <SidebarWorkspaceRowBound
       row={row}
+      standIn={standIn}
       workspace={workspace}
       onToggleWorkspacePin={onToggleWorkspacePin}
       reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
@@ -101,6 +121,7 @@ export const SidebarWorkspaceRow = memo(function SidebarWorkspaceRow({
 
 function SidebarWorkspaceRowBound({
   row,
+  standIn,
   workspace,
   onToggleWorkspacePin,
   reserveIdleStatusIndicatorSpace,
@@ -123,9 +144,14 @@ function SidebarWorkspaceRowBound({
   const [isHidingWorkspace, setIsHidingWorkspace] = useState(false);
   const rename = useSidebarWorkspaceRename(workspace);
 
+  const standInOpen = standIn?.onOpen;
   const handleOpen = useCallback(() => {
+    if (standInOpen) {
+      standInOpen();
+      return;
+    }
     openWorkspace({ serverId: workspace.serverId, workspaceId: workspace.workspaceId });
-  }, [openWorkspace, workspace.serverId, workspace.workspaceId]);
+  }, [openWorkspace, standInOpen, workspace.serverId, workspace.workspaceId]);
 
   const redirectAfterArchive = useCallback(() => {
     redirectIfArchivingActiveWorkspace({
@@ -205,11 +231,12 @@ function SidebarWorkspaceRowBound({
         archiveLabel={t("sidebar.workspace.actions.archive")}
         archiveStatus={showArchiveIndicator ? "pending" : "idle"}
         archivePendingLabel={t("sidebar.workspace.actions.archiving")}
-        onSelectWorkspace={handleSelectWorkspace}
+        standIn={standIn}
+        onSelectWorkspace={standIn ? undefined : handleSelectWorkspace}
         onArchive={handleArchive}
         onCopyBranchName={workspace.currentBranch ? handleCopyBranchName : undefined}
         onCopyPath={handleCopyPath}
-        onRename={rename.begin}
+        onRename={standIn ? undefined : rename.begin}
         titleEditor={rename.titleEditor}
         onMarkAsRead={hasClearableAttention ? handleMarkAsRead : undefined}
         onMarkAsUnread={canMarkUnread ? handleMarkAsUnread : undefined}
@@ -228,6 +255,7 @@ function SidebarWorkspaceRowBound({
 
 interface SidebarWorkspaceRowInnerProps {
   workspace: SidebarWorkspaceEntry;
+  standIn?: SidebarWorkspaceRowStandIn;
   hostBadge: HostBadgeModel | null;
   leadingProjectName: string | null;
   leadingProjectIconDataUri: string | null;
@@ -256,6 +284,7 @@ interface SidebarWorkspaceRowInnerProps {
 
 function SidebarWorkspaceRowInner({
   workspace,
+  standIn,
   hostBadge,
   leadingProjectName,
   leadingProjectIconDataUri,
@@ -282,7 +311,8 @@ function SidebarWorkspaceRowInner({
   dragHandleProps,
 }: SidebarWorkspaceRowInnerProps) {
   const selected = useIsSidebarRowSelected(workspace.workspaceKey);
-  const shortcutNumber = useSidebarRowShortcut(workspace.workspaceKey);
+  const listShortcutNumber = useSidebarRowShortcut(workspace.workspaceKey);
+  const shortcutNumber = standIn ? null : listShortcutNumber;
   const showShortcutBadge = shortcutNumber !== null;
   const effectiveArchiveShortcutKeys = selected ? archiveShortcutKeys : null;
   const isTouchPlatform = useRevealsWithoutHover();
@@ -333,6 +363,23 @@ function SidebarWorkspaceRowInner({
     [isSelectionMode, isBulkSelected, selected],
   );
   const dropdownOpenInFileManagerPath = workspace.workspaceDirectory ?? workspace.projectRootPath;
+  const rowTestID = standIn?.testID ?? `sidebar-workspace-row-${workspace.workspaceKey}`;
+  const standInTitle = standIn?.title;
+  // A pointer on the stand-in's controls, or on a card one of them opened (a React child of the
+  // controls even in a portal), keeps the workspace's hover card from covering them.
+  const [accessoryHovered, setAccessoryHovered] = useState(false);
+  const accessoryHoverHandlers = useMemo(
+    () => ({
+      onPointerEnter: () => setAccessoryHovered(true),
+      onPointerLeave: () => setAccessoryHovered(false),
+    }),
+    [],
+  );
+  const standInAccessory = standIn?.accessory ? (
+    <View style={styles.standInAccessory} {...accessoryHoverHandlers}>
+      {standIn.accessory}
+    </View>
+  ) : null;
 
   return (
     <SidebarWorkspaceRowFrame
@@ -341,6 +388,7 @@ function SidebarWorkspaceRowInner({
       isEditingTitle={isEditingTitle}
       isSelectionMode={isSelectionMode}
       showArchiveIndicator={showArchiveIndicator}
+      hoverCardSuppressed={accessoryHovered}
     >
       {({ isHovered, contextMenuOpen, onContextMenuOpenChange, hoverHandlers }) => {
         const showShortcut = showShortcutBadge && shortcutNumber !== null;
@@ -403,6 +451,7 @@ function SidebarWorkspaceRowInner({
               isPinned={isPinned}
               onTogglePin={onTogglePin}
               openInFileManagerPath={workspace.workspaceDirectory}
+              accessibilityLabel={standInTitle}
               disabled={isArchiving}
               enabled={!isEditingTitle && !isSelectionMode}
               aria-selected={isSelectionMode ? undefined : selected}
@@ -417,7 +466,7 @@ function SidebarWorkspaceRowInner({
               onTouchMove={isEditingTitle ? undefined : interaction.handleTouchMove}
               onPressOut={isEditingTitle ? undefined : interaction.handlePressOut}
               onPress={isEditingTitle ? undefined : handleRowPress}
-              testID={`sidebar-workspace-row-${workspace.workspaceKey}`}
+              testID={rowTestID}
             >
               <SidebarWorkspaceRowContent
                 workspace={workspace}
@@ -435,6 +484,7 @@ function SidebarWorkspaceRowInner({
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
                 titleEditor={titleEditor}
+                title={standInTitle}
               >
                 {renderSlot ? (
                   <SidebarWorkspaceActionSlot
@@ -463,6 +513,7 @@ function SidebarWorkspaceRowInner({
                     openInFileManagerPath={dropdownOpenInFileManagerPath}
                   />
                 ) : null}
+                {standInAccessory}
               </SidebarWorkspaceRowContent>
               {feedback}
             </SidebarWorkspaceContextMenu>
@@ -587,6 +638,11 @@ function getSidebarWorkspaceRowStyle({
 const styles = StyleSheet.create((theme) => ({
   workspaceRowContainer: {
     position: "relative",
+  },
+  standInAccessory: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
   },
   workspaceRow: {
     minHeight: density.rowHeight,

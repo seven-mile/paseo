@@ -15,6 +15,54 @@ function createAgentTab(): WorkspaceTabDescriptor {
 }
 
 describe("buildWorkspaceTabMenuEntries", () => {
+  // Swarm fork: a seat tab shows its occupant's conversation, so it has the agent's actions but
+  // keeps its seat name.
+  it("gives a seat tab the actions of the agent it shows", () => {
+    const onReloadAgent = vi.fn();
+    const onCopyAgentId = vi.fn();
+    const seatTab: WorkspaceTabDescriptor = {
+      key: "swarm_seat_seat-1",
+      tabId: "swarm_seat_seat-1",
+      kind: "swarm_seat",
+      target: { kind: "swarm_seat", seatId: "seat-1" },
+    };
+    const build = (agentId: string | null) =>
+      buildWorkspaceTabMenuEntries({
+        surface: "desktop",
+        tab: seatTab,
+        agentId,
+        index: 0,
+        tabCount: 2,
+        menuTestIDBase: "workspace-tab-context-seat",
+        onCopyResumeCommand: vi.fn(),
+        onCopyAgentId,
+        onCopyTerminalId: vi.fn(),
+        onReloadAgent,
+        onRenameTab: vi.fn(),
+        onCloseTab: vi.fn(),
+        onCloseTabsBefore: vi.fn(),
+        onCloseTabsAfter: vi.fn(),
+        onCloseOtherTabs: vi.fn(),
+      });
+
+    const entries = build("occupant-1");
+    expect(entries.filter((entry) => entry.kind === "item").map((entry) => entry.label)).toEqual([
+      "Copy resume command",
+      "Copy agent id",
+      "Close to the left",
+      "Close to the right",
+      "Close other tabs",
+      "Reload agent",
+      "Close",
+    ]);
+    const reload = entries.find((entry) => entry.kind === "item" && entry.key === "reload-agent");
+    if (reload?.kind === "item") reload.onSelect();
+    expect(onReloadAgent).toHaveBeenCalledWith("occupant-1");
+
+    // A seat with no agent yet has nothing to reload.
+    expect(build(null).some((entry) => entry.key === "reload-agent")).toBe(false);
+  });
+
   it("uses desktop tab ordering labels for desktop menus", () => {
     const onCopyResumeCommand = vi.fn();
     const onCopyAgentId = vi.fn();

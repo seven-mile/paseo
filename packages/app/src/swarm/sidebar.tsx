@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
@@ -20,6 +21,7 @@ import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useStoreWithEqualityFn } from "zustand/traditional";
+import { useShallow } from "zustand/shallow";
 import { z } from "zod";
 import { AGENT_LIFECYCLE_STATUSES } from "@getpaseo/protocol/agent-lifecycle";
 import { AgentStatusDot } from "@/components/agent-status-dot";
@@ -27,6 +29,7 @@ import { StatusRing } from "@/components/status-ring";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { usePluginInstallations } from "@/plugins/registry";
+import { useHosts } from "@/runtime/host-runtime";
 import type { InstalledPlugin } from "@/plugins/types";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import type { Theme } from "@/styles/theme";
@@ -51,7 +54,12 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
 import { ProjectLeadingVisual } from "@/components/sidebar/project-leading-visual";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
-import { useSessionStore, type Agent as SessionAgent } from "@/stores/session-store";
+import {
+  selectAgentTurnPresentation,
+  useSessionStore,
+  type Agent as SessionAgent,
+} from "@/stores/session-store";
+import { getStatusBucketLabel } from "@/hooks/sidebar-status-view-model";
 import { deriveSidebarStateBucket, type SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import {
@@ -62,6 +70,14 @@ import {
 } from "@/hooks/sidebar-workspaces-view-model";
 import { deriveEffectiveWorkspaceStatus } from "@/workspace-status";
 import { WorkspaceStatusIndicator } from "@/components/sidebar/sidebar-workspace-row-content";
+import {
+  SidebarWorkspaceRow,
+  SidebarWorkspaceSwitchProvider,
+  useSidebarWorkspaceEntry,
+  type SidebarRowPlacement,
+  type SidebarWorkspaceRowStandIn,
+} from "@/components/sidebar/workspaces";
+import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import { DraggableList, type DraggableRenderItemInfo } from "@/components/draggable-list";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
@@ -82,7 +98,10 @@ export const useSwarmSidebar = create<{ mode: Mode; setMode: (mode: Mode) => voi
 );
 
 type Agent = RosterSeat;
-type WorkspaceState = Pick<SidebarWorkspaceEntry, "statusBucket" | "workspaceKind">;
+type WorkspaceState = Pick<
+  SidebarWorkspaceEntry,
+  "statusBucket" | "workspaceKind" | "workspaceKey"
+>;
 interface SwarmSidebarGestureProps {
   parentGestureRef?: MutableRefObject<GestureType | undefined>;
   dragGestureHostActive?: boolean;
@@ -197,6 +216,7 @@ function PlannerGroup({
         serverId={serverId}
         agent={agent}
         selected={isSelected(agent)}
+        workspaceKey={workspaceStates.get(agent.id)?.workspaceKey}
         workspaceState={workspaceStates.get(agent.id)}
         members={agents.filter(
           (member) => member.reportsTo === (agent.qualifiedName ?? agent.name),
@@ -439,7 +459,109 @@ function PlannerRow({
   );
 }
 
-function AgentRow({
+// A supervisor's seat, drawn with the row of the workspace it works in, so it has that row's status,
+// branch, pull request, diff, and menu. Until that workspace is in the sidebar's list (still loading,
+// or left out by a filter) it gets the roster's own row.
+function AgentRow(
+  props: SwarmRowDragProps & {
+    serverId: string;
+    agent: Agent;
+    members: Agent[];
+    selected: boolean;
+    workspaceKey?: string;
+    workspaceState?: WorkspaceState;
+    onOpen: (agent: Agent) => void;
+    onOpenTasks: (agent: Agent) => void;
+    onMessage: (agent: Agent) => void;
+  },
+) {
+  const { workspaceKey, ...rowProps } = props;
+  const entry = useSidebarWorkspaceEntry(workspaceKey ?? "");
+  if (!workspaceKey || !entry) return <RosterAgentRow {...rowProps} />;
+  return <SupervisorWorkspaceRow {...rowProps} workspaceKey={workspaceKey} />;
+}
+
+const NO_PIN: ToggleSidebarWorkspacePin = () => {};
+
+function SupervisorWorkspaceRow({
+  serverId,
+  agent,
+  members,
+  workspaceKey,
+  onOpen,
+  onOpenTasks,
+  onMessage,
+  drag,
+  isDragging,
+  dragHandleProps,
+}: SwarmRowDragProps & {
+  serverId: string;
+  agent: Agent;
+  members: Agent[];
+  workspaceKey: string;
+  onOpen: (agent: Agent) => void;
+  onOpenTasks: (agent: Agent) => void;
+  onMessage: (agent: Agent) => void;
+}) {
+  const { t } = useTranslation();
+  const row = useMemo<SidebarRowPlacement>(
+    () => ({ key: workspaceKey, project: null, hostBadge: null, canPin: false }),
+    [workspaceKey],
+  );
+  const handleOpen = useCallback(() => onOpen(agent), [agent, onOpen]);
+  const handleTasks = useCallback(
+    (event: GestureResponderEvent) => {
+      event.stopPropagation();
+      onOpenTasks(agent);
+    },
+    [agent, onOpenTasks],
+  );
+  const handleMessage = useCallback(() => onMessage(agent), [agent, onMessage]);
+  const standIn = useMemo<SidebarWorkspaceRowStandIn>(
+    () => ({
+      title: agent.name,
+      onOpen: handleOpen,
+      testID: `swarm-agent-row-${agent.id}`,
+      accessory: (
+        <View style={styles.standInActions}>
+          {/* Inside the row's own button on web, so no nested button role there, as with the
+              row's kebab. */}
+          <Pressable
+            accessibilityRole={isWeb ? undefined : "button"}
+            accessibilityLabel={t("swarm.sidebar.openTasks", { name: agent.name })}
+            testID={`swarm-agent-tasks-${agent.id}`}
+            onPress={handleTasks}
+            style={styles.standInActionButton}
+          >
+            <ThemedListTodo size={14} uniProps={mutedColorMapping} />
+          </Pressable>
+          <RosterHoverCard
+            serverId={serverId}
+            agent={agent}
+            members={members}
+            onOpen={onOpen}
+            onOpenTasks={onOpenTasks}
+            onMessage={handleMessage}
+            compactTrigger
+          />
+        </View>
+      ),
+    }),
+    [agent, handleMessage, handleOpen, handleTasks, members, onOpen, onOpenTasks, serverId, t],
+  );
+  return (
+    <SidebarWorkspaceRow
+      row={row}
+      standIn={standIn}
+      onToggleWorkspacePin={NO_PIN}
+      drag={drag}
+      isDragging={isDragging}
+      dragHandleProps={dragHandleProps}
+    />
+  );
+}
+
+function RosterAgentRow({
   serverId,
   agent,
   members,
@@ -564,6 +686,7 @@ function RosterHoverCard({
   onOpen,
   onOpenTasks,
   onMessage,
+  compactTrigger = false,
 }: {
   serverId: string;
   agent: Agent;
@@ -571,6 +694,8 @@ function RosterHoverCard({
   onOpen: (agent: Agent) => void;
   onOpenTasks: (agent: Agent) => void;
   onMessage: () => void;
+  /** Fits the trigger to a title line, as in the workspace row. */
+  compactTrigger?: boolean;
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -580,7 +705,11 @@ function RosterHoverCard({
       <DropdownMenu compactMode="sheet">
         <DropdownMenuTrigger
           accessibilityLabel={t("swarm.sidebar.openTeam", { name: agent.name })}
-          style={[styles.teamTrigger, isCompact && styles.teamTriggerCompact]}
+          style={[
+            styles.teamTrigger,
+            compactTrigger && styles.standInActionButton,
+            isCompact && styles.teamTriggerCompact,
+          ]}
         >
           <ThemedUsers size={14} uniProps={mutedColorMapping} />
         </DropdownMenuTrigger>
@@ -606,10 +735,11 @@ function RosterHoverCard({
   return (
     <HoverCard>
       <HoverCardTrigger
-        focusable
+        // Inside a workspace row's button the trigger can't be a button of its own.
+        focusable={!compactTrigger}
         accessibilityLabel={t("swarm.sidebar.openTeam", { name: agent.name })}
       >
-        <View style={styles.teamTrigger}>
+        <View style={[styles.teamTrigger, compactTrigger && styles.standInActionButton]}>
           <ThemedUsers size={14} uniProps={mutedColorMapping} />
         </View>
       </HoverCardTrigger>
@@ -663,35 +793,45 @@ function RosterHoverCard({
 
 function useRosterStatus(serverId: string, agentId: string | null) {
   const { t } = useTranslation();
-  const runtimeAgent = useSessionStore((state) => {
-    if (!agentId) return null;
-    const session = state.sessions[serverId];
-    return session?.agents.get(agentId) ?? session?.agentDetails.get(agentId) ?? null;
-  });
+  const state = useSessionStore(
+    useShallow((store) => {
+      if (!agentId) return null;
+      const session = store.sessions[serverId];
+      const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId) ?? null;
+      if (!agent) return null;
+      return {
+        agent,
+        isTurnActive: selectAgentTurnPresentation(session, agentId).isActive,
+      };
+    }),
+  );
+  const runtimeAgent = state?.agent ?? null;
   if (!runtimeAgent || !AGENT_LIFECYCLE_STATUSES.some((status) => status === runtimeAgent.status)) {
     return { runtimeAgent: null, statusLabel: null, bucket: null };
   }
-  const pendingPermissionCount = runtimeAgent.pendingPermissions.length;
+  // The same state and wording as the seat's tab and the Classical sidebar's status groups.
   const bucket = deriveSidebarStateBucket({
-    status: runtimeAgent.status,
+    status: state?.isTurnActive ? "running" : runtimeAgent.status,
     requiresAttention: runtimeAgent.requiresAttention,
     attentionReason: runtimeAgent.attentionReason,
-    pendingPermissionCount,
+    pendingPermissionCount: runtimeAgent.pendingPermissions.length,
   });
-  let statusLabel: string;
-  if (bucket === "needs_input") {
-    statusLabel =
-      pendingPermissionCount > 0
-        ? t("agentList.badges.pending", { count: pendingPermissionCount })
-        : t("subagents.pillLabelNeedsInputOne");
-  } else if (bucket === "failed") {
-    statusLabel = t("agentList.status.error");
-  } else if (bucket === "attention") {
-    statusLabel = t("agentList.badges.attention");
-  } else {
-    statusLabel = t(`agentList.status.${runtimeAgent.status}`);
+  return { runtimeAgent, statusLabel: getStatusBucketLabel(bucket, t), bucket };
+}
+
+// The roster names what the seat's next message does in a few words. The full reason, which
+// quotes providers, modes and prompt errors, is on the seat's tab.
+function pendingSeatLabel(t: TFunction, pending: RosterSeat["pending"]): string | null {
+  switch (pending?.kind) {
+    case "adjust":
+    case "revive":
+    case "replace":
+    case "refresh":
+      return t(`swarm.sidebar.pendingSeat.${pending.kind}`);
+    default:
+      // "start" repeats "Not started"; a kind from a newer plugin has no wording here.
+      return null;
   }
-  return { runtimeAgent, statusLabel, bucket };
 }
 
 function RosterStatusMarker({
@@ -748,7 +888,7 @@ function RosterEntry({
   const metadata = [
     t(`swarm.roles.${agent.roleClass}`),
     agent.paseoAgentId ? statusLabel : t("swarm.sidebar.notStarted"),
-    agent.pending ? t("swarm.sidebar.pendingSeat", { reason: agent.pending.reason }) : null,
+    pendingSeatLabel(t, agent.pending),
   ]
     .filter(Boolean)
     .join(", ");
@@ -813,10 +953,16 @@ function RosterMenuEntry({
 
 function HostRoster({
   plugin,
+  showHost,
   parentGestureRef,
   dragGestureHostActive,
-}: SwarmSidebarGestureProps & { plugin: InstalledPlugin }) {
+}: SwarmSidebarGestureProps & {
+  plugin: InstalledPlugin;
+  /** With several Swarm hosts, each roster names its host so an empty one reads as that host's. */
+  showHost: boolean;
+}) {
   const { t } = useTranslation();
+  const hostLabel = useHosts().find((host) => host.serverId === plugin.serverId)?.label;
   const selection = useActiveWorkspaceSelection();
   const isCompact = useIsCompactFormFactor();
   // Subscribe once per host to the same workspace/activity indexes used by Classical.
@@ -841,6 +987,7 @@ function HostRoster({
       const workspace = key ? session.workspaces.get(key) : undefined;
       if (!workspace) continue;
       states.set(agent.id, {
+        workspaceKey: `${plugin.serverId}:${workspace.id}`,
         statusBucket: deriveEffectiveWorkspaceStatus({
           serverId: plugin.serverId,
           workspace,
@@ -952,7 +1099,11 @@ function HostRoster({
   return (
     <View>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{t("swarm.sidebar.planners")}</Text>
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          {showHost && hostLabel
+            ? t("swarm.sidebar.plannersOnHost", { host: hostLabel })
+            : t("swarm.sidebar.planners")}
+        </Text>
       </View>
       <DraggableList
         testID={`swarm-planner-list-${plugin.serverId}`}
@@ -1063,6 +1214,7 @@ export function SwarmSidebar({
           <HostRoster
             key={plugin.serverId}
             plugin={plugin}
+            showHost={installations.length > 1}
             parentGestureRef={parentGestureRef}
             dragGestureHostActive={dragGestureHostActive}
           />
@@ -1093,7 +1245,13 @@ export function SwarmSidebar({
       {rosterContent}
     </ScrollView>
   );
-  return <View style={styles.container}>{swarmList}</View>;
+  // Supervisor rows are workspace rows; they open their seat, but the row's own hooks need the
+  // sidebar's workspace switch, which the Classical list provides for its rows.
+  return (
+    <SidebarWorkspaceSwitchProvider>
+      <View style={styles.container}>{swarmList}</View>
+    </SidebarWorkspaceSwitchProvider>
+  );
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -1222,6 +1380,20 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 20,
     flex: 1,
     minWidth: 0,
+  },
+  standInActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
+  standInActionButton: {
+    width: 20,
+    height: 20,
+    borderRadius: theme.borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   teamTrigger: {
     width: 24,

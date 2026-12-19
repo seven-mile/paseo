@@ -26,6 +26,8 @@ export interface WorkspaceTabPresentation {
   titleState: "ready" | "loading";
   icon: React.ComponentType<PanelIconProps>;
   statusBucket: SidebarStateBucket | null;
+  /** The agent the tab's agent actions act on: its own, or the one it shows. */
+  agentId?: string | null;
 }
 
 interface WorkspaceTabPresentationResolverProps {
@@ -83,6 +85,8 @@ function WorkspaceTabPresentationResolverInner({
   const label = attributes.title ?? descriptor.label;
   const tooltip = attributes.title ?? descriptor.tooltip;
 
+  const agentId = tab.target.kind === "agent" ? tab.target.agentId : (descriptor.agentId ?? null);
+
   const presentation = useMemo(
     () => ({
       key: tab.key,
@@ -95,8 +99,10 @@ function WorkspaceTabPresentationResolverInner({
       titleState: descriptor.titleState,
       icon: descriptor.icon,
       statusBucket: descriptor.statusBucket,
+      agentId,
     }),
     [
+      agentId,
       descriptor.icon,
       label,
       tooltip,
