@@ -37,7 +37,7 @@ export function onRemoteTurnEnded(next: RemoteTurnHandler | null): void {
 // Unref'd, so a watch never keeps the plugin process alive on its own.
 const sleep = (ms: number) =>
   new Promise((resolve) => {
-    setTimeout(resolve, ms).unref?.();
+    (setTimeout(resolve, ms) as { unref?: () => void }).unref?.();
   });
 
 // Watches a remote seat's agent until its current turn ends, once per agent at a time. A send

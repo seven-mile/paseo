@@ -83,6 +83,7 @@ export function noteTurnEnded(paseoAgentId: string): void {
 export function forgetRunningTurns(): void {
   runningAgents.clear();
   stopHostRetries();
+  hostRetriesStopped = false;
 }
 
 // Connected hosts that a send or a seat check could not reach, with when to try each again. Mail
@@ -91,6 +92,8 @@ export function forgetRunningTurns(): void {
 // is over, whether or not anyone is looking.
 const downHosts = new Map<string, { retryAt: number; delay: number }>();
 let hostRetryTimer: ReturnType<typeof setTimeout> | null = null;
+// Set at teardown, so a flush still running then schedules no new retry.
+let hostRetriesStopped = false;
 
 function hostWaiting(serverId: string | undefined): boolean {
   if (!serverId) return false;
@@ -111,7 +114,7 @@ function noteHostDown(serverId: string, error: unknown, context: MailboxContext)
 function scheduleHostRetry(context: MailboxContext): void {
   if (hostRetryTimer) clearTimeout(hostRetryTimer);
   hostRetryTimer = null;
-  if (downHosts.size === 0) return;
+  if (hostRetriesStopped || downHosts.size === 0) return;
   const next = Math.min(...[...downHosts.values()].map((down) => down.retryAt));
   hostRetryTimer = setTimeout(
     () => {
@@ -122,11 +125,22 @@ function scheduleHostRetry(context: MailboxContext): void {
     },
     Math.max(0, next - Date.now()),
   );
-  hostRetryTimer.unref?.();
+  (hostRetryTimer as { unref?: () => void }).unref?.();
+}
+
+// Whether any queued mail is for a seat on another host.
+export function hasRemoteQueuedMail(): boolean {
+  const state = store.read();
+  return state.messages.some(
+    (message) =>
+      mailboxMessageStatus(message) === "queued" &&
+      state.agents.some((agent) => agent.id === message.recipientAgentId && agent.host),
+  );
 }
 
 // Stops retries for unreachable hosts, at teardown.
 export function stopHostRetries(): void {
+  hostRetriesStopped = true;
   if (hostRetryTimer) clearTimeout(hostRetryTimer);
   hostRetryTimer = null;
   downHosts.clear();
@@ -408,24 +422,52 @@ export function flushMailbox(context: MailboxContext): Promise<void> {
       queue.push(message);
       queues.set(message.recipientAgentId, queue);
     }
-    for (let queue of queues.values()) {
-      const host = store
-        .read()
-        .agents.find((agent) => agent.id === queue[0].recipientAgentId)?.host;
-      if (hostWaiting(host)) continue;
-      const synced = await syncSeat(queue, context);
-      if (!synced) continue;
-      queue = synced;
-      while (queue.length > 0) {
-        const delivery = await nextDelivery(queue);
-        if (!delivery) break;
-        if ((await deliver(delivery, context)) === "queued") break;
-        const sent = new Set(delivery.messages.map((message) => message.id));
-        queue = queue.filter((message) => !sent.has(message.id));
+    const tried = new Set<string>();
+    try {
+      for (let queue of queues.values()) {
+        const host = store
+          .read()
+          .agents.find((agent) => agent.id === queue[0].recipientAgentId)?.host;
+        if (hostWaiting(host)) continue;
+        if (host) tried.add(host);
+        const synced = await syncSeat(queue, context);
+        if (!synced) continue;
+        queue = synced;
+        while (queue.length > 0) {
+          const delivery = await nextDelivery(queue);
+          if (!delivery) break;
+          if ((await deliver(delivery, context)) === "queued") break;
+          const sent = new Set(delivery.messages.map((message) => message.id));
+          queue = queue.filter((message) => !sent.has(message.id));
+        }
       }
+      sweepMailImages(store.read().messages);
+    } finally {
+      settleHostRetries(tried, context);
     }
-    sweepMailImages(store.read().messages);
   });
+}
+
+// After every flush, so a wake-up stays scheduled while any host that was down still has queued
+// mail, whatever happened to other hosts or queues in the flush, and even when the timer fired a
+// little before a host's retry time. A host no longer has an entry once it has no queued mail, or
+// once a flush tried it and did not find it unreachable: its mail then waits like a local seat's.
+// An entry whose time came during the flush, before its queue was reached, is due now.
+function settleHostRetries(tried: ReadonlySet<string>, context: MailboxContext): void {
+  const state = store.read();
+  const hostsWithMail = new Set<string>();
+  for (const message of state.messages) {
+    if (mailboxMessageStatus(message) !== "queued") continue;
+    const host = state.agents.find((agent) => agent.id === message.recipientAgentId)?.host;
+    if (host) hostsWithMail.add(host);
+  }
+  const now = Date.now();
+  for (const [host, down] of downHosts) {
+    if (!hostsWithMail.has(host) || (tried.has(host) && down.retryAt <= now)) {
+      downHosts.delete(host);
+    }
+  }
+  scheduleHostRetry(context);
 }
 
 // Enqueues, then tries to deliver everything queued, this message included.

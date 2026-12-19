@@ -3,6 +3,7 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { syncAuthoredArtifacts } from "./server/artifacts";
 import {
   flushMailbox,
+  hasRemoteQueuedMail,
   markConsumed,
   noteTurnEnded,
   noteTurnStarted,
@@ -30,7 +31,17 @@ export default function contribute(server: PluginServerContext) {
   let declared: Promise<unknown> | null = null;
   const declare = (context: PluginHandlerContext) => {
     declared ??= declareSeatLabels(context).then(
-      () => resumeRemoteWatches(context),
+      () => {
+        resumeRemoteWatches(context);
+        // Mail a restart left queued for a seat on another host goes out now, and a host still
+        // down gets its retry timer, so the mail does not wait for a view or a turn to flush it.
+        if (hasRemoteQueuedMail()) {
+          flushMailbox(context).catch((error) => {
+            console.warn("[paseo-swarm] Could not resume mail for connected hosts", error);
+          });
+        }
+        return undefined;
+      },
       (error) => {
         declared = null;
         console.warn("[paseo-swarm] Could not declare seat labels", error);

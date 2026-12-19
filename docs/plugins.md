@@ -217,7 +217,7 @@ path, the final message of each turn, which reaches its manager in the turn dige
 forwards no turn hooks, so after each delivery Swarm waits on the
 agent through that host (`server/remote-turns.ts`) and runs the same turn-end steps a hook would,
 except artifact copies: the files are on the host. Delivered mail a restart left unconsumed is
-waited on again at the first request or hook. A host running upstream Paseo, which lacks the
+waited on again at the first request or hook, and mail it left queued for a remote seat is sent then. A host running upstream Paseo, which lacks the
 seat-label check, gives the agent every native tool.
 
 A send that cannot reach the host (`hostUnreachable` in `server/hosts.ts`) spends no delivery

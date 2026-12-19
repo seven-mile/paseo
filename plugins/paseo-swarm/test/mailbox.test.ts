@@ -26,7 +26,7 @@ import { getDataDirectory, StateStore, store } from "../server/state";
 import { swarmOf } from "../server/swarms";
 import { seed as seedRecords, type Seeded } from "./fixtures";
 import { mailboxMessageStatus, type AgentRecord } from "../shared/models";
-import { mailboxReadRpc, sendMessageRpc } from "../shared/swarm";
+import { mailboxReadRpc, rosterReadRpc, sendMessageRpc } from "../shared/swarm";
 
 const timestamp = "2026-10-22T00:00:00Z";
 const manager: AgentRecord = {
@@ -175,7 +175,9 @@ function setup(t: { after(fn: () => void): void }) {
       sendMessageRpc.input.parse(input) as never,
       context,
     ) as Promise<ReturnType<typeof sendMessageRpc.output.parse>>;
-  return { turnStarted, turnEnded, send, sendTo, sendInput, readMailbox };
+  const readRoster = (context: PluginHandlerContext) =>
+    handlers.get(rosterReadRpc.name)!(rosterReadRpc.input.parse({}) as never, context);
+  return { turnStarted, turnEnded, send, sendTo, sendInput, readMailbox, readRoster };
 }
 
 async function seed(agents: Seeded["agents"]) {
@@ -808,4 +810,158 @@ test("mail for a worker on an unreachable host waits for the host, spends no att
   const delivered = store.read().messages.find((entry) => entry.id === message.id)!;
   assert.equal(mailboxMessageStatus(delivered), "delivered");
   assert.equal(delivered.lastError, null);
+});
+
+// Connected hosts that go down and come back, each with its own routed API. A host that is down
+// fails to open, as a routed API does when the link to its daemon is gone.
+function fakeHosts(context: PluginHandlerContext) {
+  const up = new Set<string>();
+  const sends: (Send & { host: string })[] = [];
+  const opens: string[] = [];
+  (context.paseo as unknown as { hosts: unknown }).hosts = {
+    async list() {
+      return { self: { serverId: "srv_home", label: "home" }, hosts: [] };
+    },
+    async client(serverId: string) {
+      opens.push(serverId);
+      if (!up.has(serverId)) {
+        throw Object.assign(new Error(`Host ${serverId} is offline`), {
+          name: "DaemonConnectionError",
+          code: "DAEMON_CONNECTION_LOST",
+        });
+      }
+      return {
+        async dispose() {},
+        agents: {
+          ref(agentId: string) {
+            return {
+              async send(text: string, options: Pick<Send, "messageId">) {
+                if (!up.has(serverId)) {
+                  throw Object.assign(new Error("connection lost"), {
+                    name: "DaemonConnectionError",
+                    code: "DAEMON_CONNECTION_LOST",
+                  });
+                }
+                sends.push({ host: serverId, agentId, text, messageId: options.messageId });
+              },
+              waitForFinish: () => new Promise(() => {}),
+            };
+          },
+        },
+      };
+    },
+  };
+  return { up, sends, opens };
+}
+
+const enqueueFor = (recipient: AgentRecord) =>
+  enqueueMessage({
+    recipientAgentId: recipient.id,
+    recipientName: recipient.qualifiedName!,
+    senderName: "manager",
+    taskId: null,
+    kind: "team",
+    render: (id) => `body ${id}`,
+  });
+
+async function settleTimers(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test("a retry timer that fires before the host's retry time keeps a wake-up scheduled", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse(timestamp) });
+  setup(t);
+  const { context } = fakePaseo();
+  const hosts = fakeHosts(context);
+  await seed([manager, { ...worker, host: "srv_riscv" }]);
+  const message = await enqueueFor(worker);
+  await flushMailbox(context);
+  assert.equal(hosts.sends.length, 0);
+
+  hosts.up.add("srv_riscv");
+  t.mock.timers.tick(HOST_RETRY_MIN_MS - 1);
+  // The timer fires while the wall clock still reads a moment before the retry time, so the flush
+  // it starts passes the host by.
+  const realNow = Date.now;
+  const early = Date.now();
+  Date.now = () => early;
+  try {
+    t.mock.timers.tick(1);
+    await settleTimers();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(hosts.sends.length, 0);
+  t.mock.timers.tick(2 * 60_000);
+  await settleTimers();
+  assert.deepEqual(
+    hosts.sends.map((entry) => entry.messageId),
+    [message.id],
+  );
+});
+
+test("hosts down with different retry times are each retried at their own time", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse(timestamp) });
+  setup(t);
+  const { context } = fakePaseo();
+  const hosts = fakeHosts(context);
+  await seed([manager, { ...worker, host: "srv_a" }, { ...reviewer, host: "srv_b" }]);
+  const toA = await enqueueFor(worker);
+  await flushMailbox(context);
+  // B goes down three seconds after A, so its retry comes three seconds later.
+  t.mock.timers.tick(3_000);
+  await settleTimers();
+  const toB = await enqueueFor(reviewer);
+  await flushMailbox(context);
+  assert.deepEqual(hosts.opens, ["srv_a", "srv_b"]);
+
+  // B comes back; A stays down. A's retry finds it down again and waits longer, and B's retry,
+  // which no longer has the earliest time, still runs.
+  hosts.up.add("srv_b");
+  t.mock.timers.tick(2_000);
+  await settleTimers();
+  assert.deepEqual(hosts.opens, ["srv_a", "srv_b", "srv_a"]);
+  assert.equal(hosts.sends.length, 0);
+  t.mock.timers.tick(3_000);
+  await settleTimers();
+  assert.deepEqual(
+    hosts.sends.map((entry) => [entry.host, entry.messageId]),
+    [["srv_b", toB.id]],
+  );
+
+  // A comes back and its mail goes out at its next retry, with nobody looking.
+  hosts.up.add("srv_a");
+  t.mock.timers.tick(2 * HOST_RETRY_MIN_MS);
+  await settleTimers();
+  assert.deepEqual(
+    hosts.sends.map((entry) => [entry.host, entry.messageId]),
+    [
+      ["srv_b", toB.id],
+      ["srv_a", toA.id],
+    ],
+  );
+  const queued = store.read().messages.filter((entry) => mailboxMessageStatus(entry) === "queued");
+  assert.deepEqual(queued, []);
+});
+
+test("after a restart, mail queued for a seat on another host goes out at the first request", async (t) => {
+  const { readRoster } = setup(t);
+  const { context } = fakePaseo();
+  (context.paseo as unknown as { agents: { list: unknown } }).agents.list = async () => ({
+    entries: [],
+    pageInfo: { nextCursor: null },
+  });
+  const hosts = fakeHosts(context);
+  hosts.up.add("srv_riscv");
+  await seed([manager, { ...worker, host: "srv_riscv" }]);
+  // Left queued by the daemon before it stopped; no retry timer survived it.
+  const message = await enqueueFor(worker);
+
+  // A request that does not itself flush the mailbox.
+  await readRoster(context);
+  await settleTimers();
+  assert.deepEqual(
+    hosts.sends.map((entry) => entry.messageId),
+    [message.id],
+  );
 });
