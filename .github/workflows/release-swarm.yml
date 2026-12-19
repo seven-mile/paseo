@@ -1,0 +1,371 @@
+name: Release Paseo Swarm
+
+# One tag, one GitHub Release. Every platform builds from the tagged commit, and the release is
+# published only after all of them succeed, so its assets always belong to the same source.
+on:
+  push:
+    tags:
+      - "swarm-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing swarm-v* tag to (re)build and publish (e.g. swarm-v0.22.0-swarm.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-swarm-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  NPM_CONFIG_AUDIT: "false"
+  NPM_CONFIG_FUND: "false"
+
+jobs:
+  meta:
+    name: Resolve release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.prerelease.outputs.prerelease }}
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - name: Resolve tag and version
+        id: meta
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: node scripts/pack-paseo-swarm-cli.mjs --resolve-meta --event push --ref-name "$TAG"
+
+      - name: Resolve prerelease flag
+        id: prerelease
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          # X.Y.Z-swarm.N is a regular Swarm release; any other prerelease suffix is a prerelease.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-swarm\.[0-9]+$ ]]; then
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record source commit
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  cli:
+    name: CLI packages
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Build CLI and server packages
+        run: npm run build:server:clean
+
+      - name: Stage, pack, and bundle @paseo-swarm/* packages
+        run: |
+          node scripts/pack-paseo-swarm-cli.mjs \
+            --version "${{ needs.meta.outputs.version }}" \
+            --output "$RUNNER_TEMP/swarm-cli" \
+            --source-sha "${{ needs.meta.outputs.sha }}" \
+            --workflow-sha "${{ github.sha }}"
+
+      - name: Verify archive contents
+        env:
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/swarm-cli"
+          sha256sum -c SHA256SUMS.txt
+          verify_dir="$(mktemp -d)"
+          tar -xzf paseo-swarm-cli-packs.tar.gz -C "$verify_dir"
+          for pkg in highlight relay protocol client plugin server cli; do
+            tgz="$verify_dir/paseo-swarm-${pkg}-${RELEASE_VERSION}.tgz"
+            test -s "$tgz" || { echo "Missing or empty tarball: $tgz"; exit 1; }
+          done
+          test -s "$verify_dir/staging-manifest.json" || { echo "Missing staging-manifest.json"; exit 1; }
+
+      # Run the exact install snippet the release notes publish, against this archive.
+      - name: Smoke-test the published install snippet
+        env:
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          smoke="$(mktemp -d)"
+          node scripts/swarm-release-notes.mjs --install-only \
+            --version "$RELEASE_VERSION" \
+            --archive-url "file://$RUNNER_TEMP/swarm-cli/paseo-swarm-cli-packs.tar.gz" > "$smoke/install.sh"
+          cat "$smoke/install.sh"
+          (cd "$smoke" && NPM_CONFIG_PREFIX="$smoke/prefix" NPM_CONFIG_IGNORE_SCRIPTS=true bash -euo pipefail install.sh)
+          (cd "$smoke" && "$smoke/prefix/bin/paseo-swarm" --version)
+          installed="$(node -p "require('$smoke/prefix/lib/node_modules/@paseo-swarm/cli/package.json').version")"
+          [[ "$installed" == "$RELEASE_VERSION" ]] || { echo "::error::Installed $installed, expected $RELEASE_VERSION"; exit 1; }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-cli
+          path: ${{ runner.temp }}/swarm-cli/paseo-swarm-cli-packs.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android APK
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Decode release keystore (optional)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.SWARM_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            ks_path="$RUNNER_TEMP/swarm-android-release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks_path"
+            echo "path=$ks_path" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "SWARM_ANDROID_KEYSTORE_BASE64 not set; falling back to default Gradle signing config."
+          fi
+
+      - name: Build APK
+        env:
+          SWARM_ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SWARM_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SWARM_ANDROID_KEYSTORE_PASSWORD }}
+          SWARM_ANDROID_KEY_ALIAS: ${{ secrets.SWARM_ANDROID_KEY_ALIAS }}
+          SWARM_ANDROID_KEY_PASSWORD: ${{ secrets.SWARM_ANDROID_KEY_PASSWORD }}
+        run: |
+          node scripts/build-swarm-apk.mjs \
+            --arch arm64 \
+            --version "${{ needs.meta.outputs.version }}" \
+            --out-dir "$RUNNER_TEMP/swarm-android"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/swarm-android/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    name: Desktop ${{ matrix.name }}
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            artifact: macos-arm64
+            runner: macos-latest
+            build_args: --mac --arm64
+            node_heap_mb: 4096
+          - name: macOS x64
+            artifact: macos-x64
+            runner: macos-26-intel
+            build_args: --mac --x64
+            node_heap_mb: 8192
+          - name: Windows
+            artifact: windows
+            runner: windows-latest
+            build_args: --win --x64 --arm64
+            node_heap_mb: 8192
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Stamp desktop version
+        shell: bash
+        working-directory: packages/desktop
+        run: npm pkg set version="${{ needs.meta.outputs.version }}"
+
+      - name: Build desktop installers
+        shell: bash
+        env:
+          # Ad-hoc signed and not notarized (see electron-builder.yml); keep electron-builder from
+          # picking up a certificate on the runner.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          PASEO_DESKTOP_SMOKE: "1"
+          PASEO_DESKTOP_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/desktop-smoke
+          # Metro's workers OOM on the generated validator bundle with Node's default heap.
+          NODE_OPTIONS: --max-old-space-size=${{ matrix.node_heap_mb }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            export PASEO_REAL_XCRUN="$(command -v xcrun)"
+            xcrun_bin="$(mktemp -d)"
+            cp scripts/macos-xcrun-retry.sh "$xcrun_bin/xcrun"
+            chmod +x "$xcrun_bin/xcrun"
+            export PATH="$xcrun_bin:$PATH"
+          fi
+          npm run build:desktop -- --publish never ${{ matrix.build_args }}
+
+      - name: Upload smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-smoke-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/desktop-smoke
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.artifact }}
+          path: |
+            packages/desktop/release/*.dmg
+            packages/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [meta, cli, android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Check out before downloading: checkout empties a workspace that has no .git, which would
+      # delete the downloaded assets.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          sparse-checkout: scripts
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Write checksums and release notes
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          SHA: ${{ needs.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for pattern in '*.dmg' '*.exe' '*.apk' 'paseo-swarm-cli-packs.tar.gz'; do
+            compgen -G "assets/$pattern" > /dev/null || { echo "::error::No $pattern asset"; exit 1; }
+          done
+          (cd assets && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          node scripts/swarm-release-notes.mjs --repo "$REPO" --tag "$TAG" --version "$VERSION" \
+            --sha "$SHA" --assets-dir assets > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          SHA: ${{ needs.meta.outputs.sha }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          title="Paseo Swarm ${TAG#swarm-v}"
+          if [[ "$PRERELEASE" == "true" ]]; then
+            flags=(--prerelease)
+          else
+            flags=(--latest)
+          fi
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            # A rebuild can rename assets (a new version string, a dropped arch). Delete every
+            # asset this run doesn't produce so the release matches SHA256SUMS.txt exactly.
+            gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' |
+              while read -r id name; do
+                if [[ ! -f "assets/$name" ]]; then
+                  echo "Deleting stale asset $name"
+                  gh api -X DELETE "repos/$REPO/releases/assets/$id"
+                fi
+              done
+            gh release upload "$TAG" assets/* --clobber --repo "$REPO"
+            gh release edit "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" --repo "$REPO"
+          else
+            gh release create "$TAG" assets/* --repo "$REPO" --verify-tag \
+              --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          fi
+          {
+            echo "### Paseo Swarm release \`$TAG\`"
+            echo ""
+            echo "Source: \`$SHA\`"
+            echo ""
+            echo '```'
+            cat assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify published assets match the checksum manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          expected="$(cd assets && { awk '{print $2}' SHA256SUMS.txt; echo SHA256SUMS.txt; } | sort)"
+          published="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name' | sort)"
+          if [[ "$expected" != "$published" ]]; then
+            echo "::error::Release assets differ from SHA256SUMS.txt"
+            diff <(echo "$expected") <(echo "$published") || true
+            exit 1
+          fi
+          echo "$published"
