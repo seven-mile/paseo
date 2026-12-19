@@ -15,6 +15,7 @@ import {
   enqueueMessage,
   flushMailbox,
   forgetRunningTurns,
+  HOST_RETRY_MIN_MS,
   MAX_DELIVERY_ATTEMPTS,
   SETTLED_MESSAGE_LIMIT,
 } from "../server/mailbox";
@@ -352,7 +353,17 @@ test("delivery gives up after repeated failures, on retired recipients, and neve
   const failed = store.read().messages.find((message) => message.id === flaky.id)!;
   assert.equal(mailboxMessageStatus(failed), "failed");
   assert.equal(failed.attempts, MAX_DELIVERY_ATTEMPTS);
-  assert.equal(sends.length, MAX_DELIVERY_ATTEMPTS);
+  assert.equal(
+    sends.filter((entry) => entry.agentId === worker.paseoAgentId).length,
+    MAX_DELIVERY_ATTEMPTS,
+  );
+  // The seat that sent it hears that it failed for good.
+  await flushMailbox(context);
+  const notice = sends.find((entry) => entry.agentId === manager.paseoAgentId);
+  assert.ok(notice, "the sender is told about the failed message");
+  assert.match(notice.text, /kind="delivery-failed"/);
+  assert.match(notice.text, new RegExp(`message="${flaky.id}"`));
+  assert.match(notice.text, /Agent is offline/);
 
   failures.set(worker.paseoAgentId, "agent_request_outcome_unknown");
   const unknown = await enqueue(worker.id);
@@ -728,4 +739,73 @@ test("a remote worker's mail goes to its host, and its turn end on that host rea
   assert.equal(mail.messages[0].status, "consumed");
   // One route serves every call to the host.
   assert.deepEqual(opened, ["srv_riscv"]);
+});
+
+test("mail for a worker on an unreachable host waits for the host, spends no attempts, and goes out when it is back", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse(timestamp) });
+  const { readMailbox } = setup(t);
+  const { context } = fakePaseo();
+  const remoteSends: Send[] = [];
+  let reachable = false;
+  let opens = 0;
+  const remote = {
+    async dispose() {},
+    agents: {
+      ref(agentId: string) {
+        return {
+          async send(text: string, options: Pick<Send, "messageId">) {
+            remoteSends.push({ agentId, text, messageId: options.messageId });
+          },
+          waitForFinish: () => new Promise(() => {}),
+        };
+      },
+    },
+  };
+  (context.paseo as unknown as { hosts: unknown }).hosts = {
+    async client() {
+      opens += 1;
+      if (!reachable) {
+        throw Object.assign(new Error("Host srv_riscv is offline"), {
+          name: "DaemonConnectionError",
+          code: "DAEMON_CONNECTION_LOST",
+        });
+      }
+      return remote;
+    },
+  };
+  await seed([manager, { ...worker, host: "srv_riscv" }]);
+  const message = await enqueueMessage({
+    recipientAgentId: worker.id,
+    recipientName: "manager.worker",
+    senderName: "manager",
+    taskId: null,
+    kind: "team",
+    render: (id) => `body ${id}`,
+  });
+
+  await flushMailbox(context);
+  // A view that reads the mailbox every few seconds neither spends attempts nor reaches the host
+  // before its retry time.
+  for (let read = 0; read < MAX_DELIVERY_ATTEMPTS + 2; read += 1) {
+    await readMailbox(context, { senderName: "manager" });
+  }
+  const waiting = store.read().messages.find((entry) => entry.id === message.id)!;
+  assert.equal(mailboxMessageStatus(waiting), "queued");
+  assert.equal(waiting.attempts, 0);
+  assert.match(waiting.lastError!, /srv_riscv is unreachable/);
+  assert.equal(opens, 1);
+
+  // The host comes back; the retry timer delivers the mail with nobody looking.
+  reachable = true;
+  t.mock.timers.tick(HOST_RETRY_MIN_MS);
+  for (let attempt = 0; attempt < 100 && remoteSends.length === 0; attempt += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(
+    remoteSends.map((entry) => entry.messageId),
+    [message.id],
+  );
+  const delivered = store.read().messages.find((entry) => entry.id === message.id)!;
+  assert.equal(mailboxMessageStatus(delivered), "delivered");
+  assert.equal(delivered.lastError, null);
 });

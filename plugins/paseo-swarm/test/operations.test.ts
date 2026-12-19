@@ -1326,6 +1326,9 @@ test("a worker seat can run on a connected host in a workspace there; other seat
       agent: remote,
     });
     assert.match(standing, /You run on the connected host srv_riscv/);
+    // A remote worker is taught its own reporting path, not the Swarm tools it lacks.
+    assert.match(standing, /The final message of each turn is your report/);
+    assert.doesNotMatch(standing, /swarm_task_deliver|swarm_seat_read/);
   } finally {
     if (previousHome === undefined) delete process.env.PASEO_HOME;
     else process.env.PASEO_HOME = previousHome;

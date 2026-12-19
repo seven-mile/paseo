@@ -1,6 +1,6 @@
 import type { PluginHookContext, PluginLifecycleEvents } from "@getpaseo/plugin/server";
 import { mailboxMessageStatus } from "../shared/models";
-import { seatPaseo } from "./hosts";
+import { forgetHostRoute, hostUnreachable, seatPaseo } from "./hosts";
 import { store } from "./state";
 
 // Turn hooks fire only for agents on this daemon; a connected host does not forward its own
@@ -20,7 +20,9 @@ export type RemoteTurnHandler = (
 export const REMOTE_WAIT_MS = 10 * 60_000;
 // A turn that waits on a permission keeps its turn open; it is asked again after this long.
 export const PERMISSION_RECHECK_MS = 15_000;
-// Failed waits in a row before the watch stops. A later send or a restart starts a new one.
+// Failed waits in a row before the watch stops. A later send or a restart starts a new one. A wait
+// that fails because the host is unreachable does not count: the turn may still end once it is
+// back, and nothing else would report it.
 export const MAX_WAIT_FAILURES = 5;
 
 let handler: RemoteTurnHandler | null = null;
@@ -32,7 +34,11 @@ export function onRemoteTurnEnded(next: RemoteTurnHandler | null): void {
   stopped = next === null;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// Unref'd, so a watch never keeps the plugin process alive on its own.
+const sleep = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms).unref?.();
+  });
 
 // Watches a remote seat's agent until its current turn ends, once per agent at a time. A send
 // made while a watch runs is covered by it: the host's wait includes turns dispatched before it
@@ -74,6 +80,11 @@ async function waitForTurn(paseoAgentId: string, context: TurnContext): Promise<
       await handler?.({ id: paseoAgentId }, { outcome, turnTimeline }, context);
       return;
     } catch (error) {
+      forgetHostRoute(seat.host, error);
+      if (hostUnreachable(error)) {
+        await sleep(60_000);
+        continue;
+      }
       failures += 1;
       const detail = error instanceof Error ? error.message : String(error);
       if (failures >= MAX_WAIT_FAILURES) {

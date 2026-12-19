@@ -35,6 +35,7 @@ import { useOptionalPaneContext, usePaneContext, usePaneFocus } from "@/panels/p
 import { definePanel, type PanelDescriptor } from "@/panels/panel-registry";
 import { RetainedChatContent } from "@/panels/retained-chat-content";
 import { useInstalledPlugin } from "@/plugins/registry";
+import { useHosts } from "@/runtime/host-runtime";
 import type { InstalledPlugin } from "@/plugins/types";
 import { selectAgentTurnPresentation, useSessionStore } from "@/stores/session-store";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -78,14 +79,19 @@ const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMut
 // A seat's conversation: the person talks to the seat, and the seat's current occupant answers.
 // Sends go through the seat's mailbox, so they reach whichever agent holds the seat when they are
 // delivered, and an empty seat starts its agent with the first one.
+//
+// serverId is the host that keeps the seat's swarm. agentServerId is the host whose workspace shows
+// the conversation, which differs for a worker seat that runs on a connected host.
 export function SeatConversation({
   serverId,
+  agentServerId,
   seatId,
   workspaceId,
   isPaneFocused,
   onOpenWorkspaceFile,
 }: {
   serverId: string;
+  agentServerId?: string;
   seatId: string;
   workspaceId: string | null;
   isPaneFocused: boolean;
@@ -94,7 +100,17 @@ export function SeatConversation({
   const { t } = useTranslation();
   const plugin = useInstalledPlugin(serverId, "paseo-swarm");
   const { seat, deliveries, isPending, error } = useSwarmSeat(plugin, seatId);
-  if (!plugin) return <SeatMessage text={t("swarm.tasks.swarmUnavailable")} />;
+  if (!plugin) {
+    return (
+      <SeatMessage
+        text={
+          agentServerId && agentServerId !== serverId
+            ? t("swarm.seat.rosterUnavailable")
+            : t("swarm.tasks.swarmUnavailable")
+        }
+      />
+    );
+  }
   if (!seat) {
     if (isPending) return <SeatMessage text={t("swarm.seat.loading")} />;
     return <SeatMessage text={error?.message ?? t("swarm.seat.missing")} />;
@@ -102,6 +118,7 @@ export function SeatConversation({
   return (
     <SeatConversationContent
       plugin={plugin}
+      agentServerId={agentServerId ?? serverId}
       seat={seat}
       deliveries={deliveries}
       workspaceId={workspaceId}
@@ -148,6 +165,7 @@ function useSeatSurface(): ConversationSurface | null {
 
 function SeatConversationContent({
   plugin,
+  agentServerId,
   seat,
   deliveries,
   workspaceId,
@@ -155,6 +173,7 @@ function SeatConversationContent({
   onOpenWorkspaceFile,
 }: {
   plugin: InstalledPlugin;
+  agentServerId: string;
   seat: SwarmSeat;
   deliveries: SeatDelivery[];
   workspaceId: string | null;
@@ -163,7 +182,6 @@ function SeatConversationContent({
 }) {
   const { t } = useTranslation();
   const active = useRetainedPanelActive();
-  const surface = useSeatSurface();
   const occupants = useMemo(() => seatOccupants(seat), [seat]);
   const currentAgentId = seatConversationAgentId(seat);
   const [viewedAgentId, setViewedAgentId] = useState<string | null>(null);
@@ -173,11 +191,13 @@ function SeatConversationContent({
   );
   const shownAgentId = viewedPast?.paseoAgentId ?? currentAgentId;
   const shownOccupant = occupants.find((occupant) => occupant.paseoAgentId === shownAgentId);
-  const shownTarget = useMemo(
-    () => (shownAgentId ? { kind: "agent" as const, agentId: shownAgentId } : null),
-    [shownAgentId],
+  // A remote seat's conversation shows only in its host's workspace; elsewhere the seat takes mail.
+  const showsConversation = !seat.host || seat.host === agentServerId;
+  useSeatAgentTimeline(
+    agentServerId,
+    workspaceId && showsConversation ? shownAgentId : null,
+    active,
   );
-  useSeatAgentTimeline(plugin.serverId, workspaceId ? shownAgentId : null, active);
   const handover = useMemo(() => latestHandover(seat), [seat]);
   const mail = useUndeliveredSeatMail(plugin, seat, active);
   const name = seatRecipient(seat);
@@ -211,7 +231,9 @@ function SeatConversationContent({
   const dismissResult = useCallback(() => {
     if (newestResult) seeResult(seatKey, newestResult);
   }, [newestResult, seatKey, seeResult]);
-  const resultsWorkspaceId = seat.workspaceId ?? workspaceId;
+  // A remote seat's workspace is on its host, and its Tasks are on this one; its results open no
+  // Tasks tab.
+  const resultsWorkspaceId = seat.host ? null : (seat.workspaceId ?? workspaceId);
   const aboveInput = useMemo(
     () => (
       <>
@@ -246,7 +268,7 @@ function SeatConversationContent({
   return (
     <View style={styles.screen} testID={`swarm-seat-${seat.id}`}>
       <SeatHeader
-        serverId={plugin.serverId}
+        serverId={agentServerId}
         seat={seat}
         occupants={occupants}
         shown={shownOccupant ?? null}
@@ -255,6 +277,7 @@ function SeatConversationContent({
         unreadResults={newestResult !== null && newestResult !== seenResult}
         onOpenResults={openResults}
       />
+      {seat.host ? <SeatRemoteNote host={seat.host} rosterServerId={plugin.serverId} /> : null}
       {handover && !viewedPast ? (
         <HandoverRow handover={handover} seatKey={seatKey} onShow={setViewedAgentId} />
       ) : null}
@@ -268,31 +291,99 @@ function SeatConversationContent({
         workspaceId={resultsWorkspaceId}
         deliveries={deliveries}
       />
-      {shownAgentId && shownTarget && workspaceId && surface ? (
-        <AgentChatRouteProvider value={route}>
-          <RetainedChatContent>
-            <AgentPanelContent
-              key={shownAgentId}
-              serverId={plugin.serverId}
-              workspace={workspaceRef(plugin.serverId, workspaceId)}
-              target={shownTarget}
-              surface={surface}
-              isPaneFocused={isPaneFocused}
-              onOpenWorkspaceFile={onOpenWorkspaceFile}
-            />
-          </RetainedChatContent>
-        </AgentChatRouteProvider>
-      ) : (
-        <EmptySeat
-          serverId={plugin.serverId}
-          seat={seat}
-          workspaceId={workspaceId}
-          isPaneFocused={isPaneFocused}
-          submit={submit}
-          aboveInput={aboveInput}
-        />
-      )}
+      <SeatConversationBody
+        plugin={plugin}
+        agentServerId={agentServerId}
+        seat={seat}
+        shownAgentId={shownAgentId}
+        workspaceId={workspaceId}
+        showsConversation={showsConversation}
+        route={route}
+        isPaneFocused={isPaneFocused}
+        onOpenWorkspaceFile={onOpenWorkspaceFile}
+        submit={submit}
+        aboveInput={aboveInput}
+      />
     </View>
+  );
+}
+
+// The shown occupant's conversation where this view can show it, or the seat's composer.
+function SeatConversationBody({
+  plugin,
+  agentServerId,
+  seat,
+  shownAgentId,
+  workspaceId,
+  showsConversation,
+  route,
+  isPaneFocused,
+  onOpenWorkspaceFile,
+  submit,
+  aboveInput,
+}: {
+  plugin: InstalledPlugin;
+  agentServerId: string;
+  seat: SwarmSeat;
+  shownAgentId: string | null;
+  workspaceId: string | null;
+  showsConversation: boolean;
+  route: AgentChatRoute;
+  isPaneFocused: boolean;
+  onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
+  submit: (payload: MessagePayload) => Promise<void>;
+  aboveInput: ReactNode;
+}) {
+  const surface = useSeatSurface();
+  const shownTarget = useMemo(
+    () => (shownAgentId ? { kind: "agent" as const, agentId: shownAgentId } : null),
+    [shownAgentId],
+  );
+  if (shownAgentId && shownTarget && workspaceId && surface && showsConversation) {
+    return (
+      <AgentChatRouteProvider value={route}>
+        <RetainedChatContent>
+          <AgentPanelContent
+            key={shownAgentId}
+            serverId={agentServerId}
+            workspace={workspaceRef(agentServerId, workspaceId)}
+            target={shownTarget}
+            surface={surface}
+            isPaneFocused={isPaneFocused}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+          />
+        </RetainedChatContent>
+      </AgentChatRouteProvider>
+    );
+  }
+  return (
+    <EmptySeat
+      serverId={plugin.serverId}
+      seat={seat}
+      workspaceId={showsConversation ? workspaceId : null}
+      remote={!showsConversation}
+      isPaneFocused={isPaneFocused}
+      submit={submit}
+      aboveInput={aboveInput}
+    />
+  );
+}
+
+function useHostLabel(serverId: string): string {
+  const hosts = useHosts();
+  return hosts.find((host) => host.serverId === serverId)?.label ?? serverId;
+}
+
+// Says where a remote seat runs and which host keeps it: its agent works on one host, while its
+// mail, Tasks and controls stay with the swarm on the other.
+function SeatRemoteNote({ host, rosterServerId }: { host: string; rosterServerId: string }) {
+  const { t } = useTranslation();
+  const hostLabel = useHostLabel(host);
+  const rosterLabel = useHostLabel(rosterServerId);
+  return (
+    <Text style={styles.remoteNote} numberOfLines={2} testID="swarm-seat-remote">
+      {t("swarm.seat.remoteNote", { host: hostLabel, roster: rosterLabel })}
+    </Text>
   );
 }
 
@@ -788,6 +879,7 @@ function EmptySeat({
   serverId,
   seat,
   workspaceId,
+  remote,
   isPaneFocused,
   submit,
   aboveInput,
@@ -795,6 +887,8 @@ function EmptySeat({
   serverId: string;
   seat: SwarmSeat;
   workspaceId: string | null;
+  // The seat's agent runs on a host whose conversation this view cannot show.
+  remote: boolean;
   isPaneFocused: boolean;
   submit: (payload: MessagePayload) => Promise<void>;
   aboveInput: ReactNode;
@@ -807,8 +901,12 @@ function EmptySeat({
     <View style={styles.empty}>
       <ComposerDock centered>
         <View style={styles.emptyBody}>
-          <Text style={styles.emptyTitle}>{t("swarm.seat.startsSeat", { name })}</Text>
-          <Text style={styles.message}>{t("swarm.seat.startsHint")}</Text>
+          <Text style={styles.emptyTitle}>
+            {remote ? name : t("swarm.seat.startsSeat", { name })}
+          </Text>
+          <Text style={styles.message}>
+            {remote ? t("swarm.seat.remoteHint") : t("swarm.seat.startsHint")}
+          </Text>
         </View>
         <View style={styles.composer}>
           <Composer
@@ -844,7 +942,8 @@ function SwarmSeatPanel() {
   if (target.kind !== "swarm_seat") return null;
   return (
     <SeatConversation
-      serverId={serverId}
+      serverId={target.rosterServerId ?? serverId}
+      agentServerId={serverId}
       seatId={target.seatId}
       workspaceId={workspaceId}
       isPaneFocused={isInteractive}
@@ -854,11 +953,11 @@ function SwarmSeatPanel() {
 }
 
 function useSeatPanelDescriptor(
-  target: { kind: "swarm_seat"; seatId: string },
+  target: { kind: "swarm_seat"; seatId: string; rosterServerId?: string },
   context: { serverId: string },
 ): PanelDescriptor {
   const { t } = useTranslation();
-  const plugin = useInstalledPlugin(context.serverId, "paseo-swarm");
+  const plugin = useInstalledPlugin(target.rosterServerId ?? context.serverId, "paseo-swarm");
   const { seat } = useSwarmSeat(plugin, target.seatId);
   const agentId = seat ? seatConversationAgentId(seat) : null;
   const state = useSessionStore(
@@ -1123,6 +1222,14 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[1],
     padding: theme.spacing[4],
+  },
+  remoteNote: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: theme.colors.border,
   },
   emptyTitle: {
     color: theme.colors.foreground,

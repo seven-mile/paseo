@@ -117,6 +117,12 @@ export const fr: TranslationResources = {
         "L'occupant {{number}} a quitté le poste {{time}}. Les messages au poste vont à son occupant actuel.",
       backToCurrent: "Revenir à l'occupant actuel",
       startsSeat: "Votre message démarre {{name}}.",
+      remoteNote:
+        "S'exécute sur {{host}} pour le swarm de {{roster}}. Son courrier et ses Tasks restent dans ce swarm.",
+      remoteHint:
+        "Ajoutez l'hôte de ce poste à l'app pour voir sa conversation. Les messages envoyés ici parviennent quand même au poste.",
+      rosterUnavailable:
+        "L'hôte qui garde le swarm de ce poste n'est pas connecté : le poste ne peut pas s'afficher ici.",
       startsHint:
         "Swarm le remet par la boîte aux lettres du poste, et le nouvel agent commence avec lui.",
       placeholder: "Message à {{name}}",

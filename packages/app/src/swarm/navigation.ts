@@ -312,15 +312,18 @@ export function openSwarmReference(input: {
 /**
  * A seat opens as its tab in the seat's workspace. A seat that has no workspace yet, because no
  * message has started its agent, opens on its own host route until its first message places it.
+ * A seat whose agent runs on a connected host opens on that host route too, which moves to the
+ * seat's tab in the host's workspace when this app has the host.
  */
 export function openSwarmSeat(input: {
   serverId: string;
   seatId: string;
   workspaceId: string | null;
+  host?: string;
   isCompact?: boolean;
 }): void {
   if (input.isCompact) usePanelStore.getState().showMobileAgent();
-  if (input.workspaceId) {
+  if (input.workspaceId && !input.host) {
     navigateToWorkspace({
       serverId: input.serverId,
       workspaceId: input.workspaceId,

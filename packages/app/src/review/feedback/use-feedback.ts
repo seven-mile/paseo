@@ -23,7 +23,7 @@ import {
 } from "./index";
 import { useToast } from "@/contexts/toast-context";
 import { FeedbackSentMessage } from "./surface";
-import { useInstalledPlugin } from "@/plugins/registry";
+import { pluginRegistry, useInstalledPlugin } from "@/plugins/registry";
 import { sendSeatMailById } from "@/swarm/seat-mail";
 
 const feedbackScope = createReviewFeedbackScope();
@@ -76,9 +76,18 @@ export function useReviewFeedback(input: {
         const { client: targetClient, sendBehavior, swarm: swarmPlugin } = live.current;
         const target = recipient.tab.target;
         if (target.kind === "swarm_seat") {
-          // A seat takes mail through its mailbox, which reaches whichever agent holds it.
-          if (!swarmPlugin) throw new Error(i18n.t("swarm.tasks.swarmUnavailable"));
-          await sendSeatMailById(swarmPlugin, target.seatId, i18n.t("review.feedback.prompt"), [
+          // A seat takes mail through its mailbox, which reaches whichever agent holds it. A seat
+          // that runs here for a swarm on another host takes it through that host's mailbox.
+          const seatSwarm = target.rosterServerId
+            ? (pluginRegistry
+                .getSnapshot()
+                .find(
+                  (plugin) =>
+                    plugin.serverId === target.rosterServerId && plugin.id === "paseo-swarm",
+                ) ?? null)
+            : swarmPlugin;
+          if (!seatSwarm) throw new Error(i18n.t("swarm.tasks.swarmUnavailable"));
+          await sendSeatMailById(seatSwarm, target.seatId, i18n.t("review.feedback.prompt"), [
             attachment,
           ]);
           showSent(recipient);
@@ -126,7 +135,10 @@ function readRecipients(workspaceKey: string, includeSeats: boolean): FeedbackRe
   for (const { descriptor } of descriptors) {
     if (descriptor.target.kind === "agent") {
       recipients.push({ id: descriptor.target.agentId, tab: descriptor });
-    } else if (descriptor.target.kind === "swarm_seat" && includeSeats) {
+    } else if (
+      descriptor.target.kind === "swarm_seat" &&
+      (includeSeats || descriptor.target.rosterServerId)
+    ) {
       recipients.push({ id: `swarm-seat:${descriptor.target.seatId}`, tab: descriptor });
     }
   }

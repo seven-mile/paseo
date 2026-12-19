@@ -30,6 +30,14 @@ describe("Swarm seat tab identity", () => {
       "swarm_seat_seat-1",
     );
     expect(normalizeWorkspaceTabTarget({ kind: "swarm_seat", seatId: "  " })).toBeNull();
+    // A seat kept by another host keeps that host through normalization.
+    expect(
+      normalizeWorkspaceTabTarget({
+        kind: "swarm_seat",
+        seatId: "seat-1",
+        rosterServerId: " srv_home ",
+      }),
+    ).toEqual({ kind: "swarm_seat", seatId: "seat-1", rosterServerId: "srv_home" });
   });
 });
 

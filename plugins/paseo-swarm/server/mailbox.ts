@@ -2,9 +2,9 @@ import type { PaseoAgentSendOptions } from "@getpaseo/client";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import type { MailboxMessage, MailboxStatus, SwarmState } from "../shared/models";
 import { agentQualifiedName, mailboxMessageStatus } from "../shared/models";
-import { seatPaseo } from "./hosts";
+import { forgetHostRoute, hostUnreachable, seatPaseo } from "./hosts";
 import { watchRemoteTurn } from "./remote-turns";
-import { turnDigest } from "./prompts";
+import { deliveryFailure, turnDigest } from "./prompts";
 import { planSeat } from "./seat-policy";
 import { occupantRunning, reconcileSeat, refreshStalePrompt } from "./seats";
 import { randomUUID } from "node:crypto";
@@ -14,8 +14,13 @@ import { store, type SwarmChange } from "./state";
 
 export { newMessage, type EnqueueInput };
 
-// Send failures before a message stops being retried.
+// Sends the recipient refused before a message stops being retried. A send that could not reach a
+// remote seat's host spends no attempt.
 export const MAX_DELIVERY_ATTEMPTS = 5;
+// How long mail for a seat on an unreachable host waits before Swarm tries the host again, first
+// and at most. Each failed try doubles the wait.
+export const HOST_RETRY_MIN_MS = 5_000;
+export const HOST_RETRY_MAX_MS = 60_000;
 // Settled (consumed or failed) messages kept for inspection; older ones are pruned.
 export const SETTLED_MESSAGE_LIMIT = 1000;
 
@@ -27,6 +32,9 @@ export const DIGEST_HOLD_LIMIT_MS = 2 * 60_000;
 // The daemon reports this when an earlier send with the same messageId was
 // started but its outcome was never recorded, e.g. the daemon stopped mid-send.
 const OUTCOME_UNKNOWN = "agent_request_outcome_unknown";
+
+// The sender named on notices Swarm itself writes, such as a failed delivery.
+const SWARM_SENDER = "swarm";
 
 type MailboxContext = Pick<PluginHookContext, "paseo">;
 
@@ -74,6 +82,58 @@ export function noteTurnEnded(paseoAgentId: string): void {
 // For tests: the module outlives a single test's store.
 export function forgetRunningTurns(): void {
   runningAgents.clear();
+  stopHostRetries();
+}
+
+// Connected hosts that a send or a seat check could not reach, with when to try each again. Mail
+// for a seat there stays queued and spends no attempts; flushes before then pass it by, so a view
+// that flushes every few seconds does not hammer the host, and a timer flushes again when the wait
+// is over, whether or not anyone is looking.
+const downHosts = new Map<string, { retryAt: number; delay: number }>();
+let hostRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function hostWaiting(serverId: string | undefined): boolean {
+  if (!serverId) return false;
+  const down = downHosts.get(serverId);
+  return down !== undefined && Date.now() < down.retryAt;
+}
+
+function noteHostDown(serverId: string, error: unknown, context: MailboxContext): void {
+  forgetHostRoute(serverId, error);
+  const delay = Math.min(
+    HOST_RETRY_MAX_MS,
+    (downHosts.get(serverId)?.delay ?? HOST_RETRY_MIN_MS / 2) * 2,
+  );
+  downHosts.set(serverId, { retryAt: Date.now() + delay, delay });
+  scheduleHostRetry(context);
+}
+
+function scheduleHostRetry(context: MailboxContext): void {
+  if (hostRetryTimer) clearTimeout(hostRetryTimer);
+  hostRetryTimer = null;
+  if (downHosts.size === 0) return;
+  const next = Math.min(...[...downHosts.values()].map((down) => down.retryAt));
+  hostRetryTimer = setTimeout(
+    () => {
+      hostRetryTimer = null;
+      flushMailbox(context).catch((error) => {
+        console.warn("[paseo-swarm] Retrying mail for unreachable hosts failed:", error);
+      });
+    },
+    Math.max(0, next - Date.now()),
+  );
+  hostRetryTimer.unref?.();
+}
+
+// Stops retries for unreachable hosts, at teardown.
+export function stopHostRetries(): void {
+  if (hostRetryTimer) clearTimeout(hostRetryTimer);
+  hostRetryTimer = null;
+  downHosts.clear();
+}
+
+function unreachableNote(host: string): string {
+  return `Host ${host} is unreachable; Swarm delivers this message when the host is back.`;
 }
 
 // One send to the daemon: a single message, or every turn row of a digest.
@@ -106,10 +166,12 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
   const [head] = delivery.messages;
   const recipient = store.read().agents.find((agent) => agent.id === head.recipientAgentId);
   if (!recipient || recipient.retired) {
-    return settle(delivery.messages, () => ({
+    const status = await settle(delivery.messages, () => ({
       lastError: `Recipient is no longer an active Swarm agent: ${head.recipientName}`,
       failedAt: new Date().toISOString(),
     }));
+    await tellSenders(delivery.messages, context);
+    return status;
   }
   const paseoAgentId = recipient.paseoAgentId;
   // syncSeat starts a reserved seat's agent before its mail goes out; a seat it could not start
@@ -130,7 +192,10 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
         : {}),
     });
     // No turn hook reports a remote agent's turn, so Swarm waits on its host for the turn end.
-    if (recipient.host) void watchRemoteTurn(paseoAgentId, context);
+    if (recipient.host) {
+      downHosts.delete(recipient.host);
+      void watchRemoteTurn(paseoAgentId, context);
+    }
     const deliveredAt = new Date().toISOString();
     return settle(delivery.messages, (message) => ({
       attempts: message.attempts + 1,
@@ -154,13 +219,62 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
     }
     // The send started no turn, so the agent is as busy as it was before.
     if (!wasRunning) runningAgents.delete(paseoAgentId);
+    if (recipient.host && hostUnreachable(error)) {
+      // The host never answered, so the send may go again once it is back; its messageId keeps a
+      // send that did land from landing twice.
+      noteHostDown(recipient.host, error, context);
+      const host = recipient.host;
+      return settle(delivery.messages, () => ({ lastError: unreachableNote(host) }));
+    }
     const failedAt = new Date().toISOString();
-    return settle(delivery.messages, (message) => ({
+    const status = await settle(delivery.messages, (message) => ({
       attempts: message.attempts + 1,
       lastError: detail,
       ...(message.attempts + 1 >= MAX_DELIVERY_ATTEMPTS ? { failedAt } : {}),
     }));
+    if (status === "failed") await tellSenders(delivery.messages, context);
+    return status;
   }
+}
+
+// A seat whose message failed for good hears about it, so it does not wait on a reply that will
+// never come. A person sees failed mail in the seat's panel. Turn rows are reports, not requests,
+// so their sender is not told.
+async function tellSenders(messages: MailboxMessage[], context: MailboxContext): Promise<void> {
+  const state = store.read();
+  let told = false;
+  for (const message of messages) {
+    if (message.kind === "runtime") continue;
+    const failed = state.messages.find((candidate) => candidate.id === message.id) ?? message;
+    const recipient = state.agents.find((agent) => agent.id === message.recipientAgentId);
+    const sender = state.agents.find(
+      (agent) =>
+        !agent.retired &&
+        agent.id !== message.recipientAgentId &&
+        (!recipient || agent.swarmId === recipient.swarmId) &&
+        agentQualifiedName(agent) === message.senderName,
+    );
+    if (!sender) continue;
+    await enqueueMessage({
+      recipientAgentId: sender.id,
+      recipientName: agentQualifiedName(sender),
+      senderName: SWARM_SENDER,
+      taskId: message.taskId,
+      kind: "team",
+      render: (id) =>
+        deliveryFailure({
+          id,
+          reader: agentQualifiedName(sender),
+          messageId: message.id,
+          recipient: message.recipientName,
+          taskId: message.taskId,
+          error: failed.lastError ?? "unknown error",
+        }),
+    });
+    told = true;
+  }
+  // Delivered by the next flush, which waits for this one to finish.
+  if (told) void flushMailbox(context).catch(() => undefined);
 }
 
 function digestDelivery(rows: MailboxMessage[], batchId: string): Delivery {
@@ -239,6 +353,12 @@ async function syncSeat(
   // The mail stays queued without spending send attempts, so a provider that is down for a
   // while does not fail the message; every later flush tries again.
   const hold = async (problem: string, error: unknown) => {
+    if (seat.host && hostUnreachable(error)) {
+      noteHostDown(seat.host, error, context);
+      const host = seat.host;
+      await settle([head], () => ({ lastError: unreachableNote(host) }));
+      return null;
+    }
     const detail = error instanceof Error ? error.message : String(error);
     await settle([head], () => ({
       lastError: `${problem} seat ${agentQualifiedName(seat)}: ${detail}`,
@@ -277,7 +397,8 @@ function serialized<T>(work: () => Promise<T>): Promise<T> {
 }
 
 // Delivers queued messages oldest first. A recipient whose send fails, or whose turn rows are
-// held, keeps its later messages queued too, so each agent receives its mail in order.
+// held, keeps its later messages queued too, so each agent receives its mail in order. Mail for a
+// seat on a host that was unreachable waits for that host's retry time.
 export function flushMailbox(context: MailboxContext): Promise<void> {
   return serialized(async () => {
     const queues = new Map<string, MailboxMessage[]>();
@@ -288,6 +409,10 @@ export function flushMailbox(context: MailboxContext): Promise<void> {
       queues.set(message.recipientAgentId, queue);
     }
     for (let queue of queues.values()) {
+      const host = store
+        .read()
+        .agents.find((agent) => agent.id === queue[0].recipientAgentId)?.host;
+      if (hostWaiting(host)) continue;
       const synced = await syncSeat(queue, context);
       if (!synced) continue;
       queue = synced;

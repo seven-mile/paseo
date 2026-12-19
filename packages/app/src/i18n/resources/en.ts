@@ -115,6 +115,12 @@ export const en = {
         "Occupant {{number}} left the seat {{time}}. Messages to the seat go to its current occupant.",
       backToCurrent: "Back to the current occupant",
       startsSeat: "Your message starts {{name}}.",
+      remoteNote:
+        "Runs on {{host}} for the swarm on {{roster}}. Its mail and Tasks stay with that swarm.",
+      remoteHint:
+        "Add this seat's host to the app to see its conversation. Messages you send here still reach the seat.",
+      rosterUnavailable:
+        "The host that keeps this seat's swarm is not connected, so the seat cannot be shown here.",
       startsHint: "Swarm delivers it through the seat's mailbox, and the new agent starts with it.",
       placeholder: "Message {{name}}",
       pending: "Applies at your next message: {{reason}}",

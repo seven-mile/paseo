@@ -24,7 +24,7 @@ import {
   standingPrompt,
   takeoverBrief,
 } from "./prompts";
-import { agentPaseo, seatPaseo } from "./hosts";
+import { agentPaseo, seatPaseo, selfServerId } from "./hosts";
 import { readPwa, type PwaFiles } from "./pwa";
 import {
   adjustedConfig,
@@ -51,12 +51,19 @@ const SEAT_ID_LABEL = "paseo-swarm.seat-id";
 // its runtime outlive the tab, and Stop and Archive stay explicit. The label stays when the agent
 // leaves its seat, since Swarm still manages its history. Paseo's TAB_CLOSE_LABEL contract.
 const TAB_CLOSE_LABEL = "paseo.tab-close";
+// On an agent that runs on a connected host, the serverId of this daemon, which keeps its seat.
+// Clients that open the agent's workspace on that host read the seat from here.
+const ROSTER_SERVER_LABEL = "paseo-swarm.roster-server-id";
 
-function seatLabels(seat: AgentRecord): Record<string, string> {
+async function seatLabels(
+  seat: AgentRecord,
+  context: SeatContext,
+): Promise<Record<string, string>> {
   return {
     [SEAT_LABEL]: `${swarmOf(seat).id}/${agentQualifiedName(seat)}`,
     [SEAT_ID_LABEL]: seat.id,
     [TAB_CLOSE_LABEL]: "layout-only",
+    ...(seat.host ? { [ROSTER_SERVER_LABEL]: await selfServerId(context) } : {}),
   };
 }
 
@@ -349,7 +356,7 @@ async function replaceOccupant(
     agentId: paseoAgentId,
     config: { ...config, provider: config.provider!, systemPrompt },
     title: stale.name,
-    labels: seatLabels(stale),
+    labels: await seatLabels(stale, context),
   };
   return bringIn(paseoAgentId, stale.id, async () => {
     if (stale.workspaceId) {
@@ -468,7 +475,7 @@ async function startOccupant(seat: AgentRecord, context: SeatContext): Promise<v
         systemPrompt: standingPrompt({ pwa: assembled.pwa, agent: seat }),
       },
       title: seat.name,
-      labels: seatLabels(seat),
+      labels: await seatLabels(seat, context),
     });
     const boundAt = now();
     await store.commit((state) => {

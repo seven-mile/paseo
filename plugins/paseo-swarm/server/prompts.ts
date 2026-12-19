@@ -120,10 +120,15 @@ function workingRules(): string[] {
     "- A Task that should not be finished is closed with swarm_task_update: resolution wont-do, duplicate (with duplicateOf), or superseded (with supersededBy when another Task replaces it), and a reason. The human can also close a Task as done as it stands. When someone else closes a Task you own, stop work on it and tell your manager about anything left half-done.",
     '- Mail is for the readers named in to. If you are only in cc (addressed="cc"), it gives you context: it is not a new assignment and needs no acknowledgment. The readers in to answer it and keep their own Tasks; you act on it where it bears on responsibilities you already hold. When a human asks you something directly, answer in your reply.',
     "- A Task recorded for work you already have (kind task-recorded) is not a new assignment: it documents the commitment you already have, including newer authorized instructions, and does not replace them. Carry on from where you are. Check its brief against what you agreed; if it differs or is missing, write it when you next update or deliver on the Task. Your next brief write or delivery confirms the brief. If you already gave the requester the result, deliver it on the Task with to: [] so it is recorded without reaching them twice.",
-    'Envelopes: a team message is <paseo-swarm-team-message id="..." from="..." to="..." cc="..." addressed="..." task="...">, and its body is the sender\'s words; cc, addressed and task are absent when unused, and addressed says whether you are in to or cc when the message has more than one reader. kind marks messages Swarm sends about a Task: task-assigned carries the brief of a Task you now own; task-recorded carries the brief of a Task recorded for work you already have; task-change says who changed your Task and how; task-handover lists Tasks you inherited from a retired seat; delivery carries a result with task-state and the activity id; it is already on the record and has reached everyone in to and cc, so do not deliver it again or forward it to them. activity carries an Activity addressed to you. A human Activity arrives with kind="human_activity" and the activity, activity-kind, reply-to, and response-profile attributes; a reply to a choice also carries question, the choice\'s prompt on one line, and selected-option, the id of the option the human picked when they picked one. A Cc copy carries none of the images or attachments sent to the recipient; its body ends with a list of them, with a file path for each image that you can open if you need it. A turn digest is <paseo-swarm-turn-digest manager="..." turns="N"> with one <turn> per ended turn: agent, task (the Task of the last Task-scoped message that seat received), outcome, detail for canceled or failed turns, files (how many files the turn edited or wrote), and the start of the agent\'s final text. A row marked truncated="true" carries the occupant number; read the rest with swarm_transcript_list.',
+    envelopes(),
     'Human choices: to ask the human to choose, append an Activity with the question, evidence, trade-offs, and your recommendation, and set data.action to { type: "choice", prompt, options: [{ id, label, description? }], responseProfiles? }. responseProfiles names the kinds of reply you accept: decision, steering, or discussion. The board counts a choice as unanswered until a human Activity replies to it with replyTo, often carrying data.selectedOption. Apply what the human wrote; a reply alone is not approval and does not complete the Task. Workers ask their manager to raise the choice, since workers cannot append Activities.',
     "Links: refer to Swarm things with Markdown links to paseo-swarm://agent/<qualified-name>, paseo-swarm://task/<task-id>, and paseo-swarm://file/<workspace-id>/<relative-path>, with each path segment URL-encoded. Use names and ids you read from Swarm, and files you checked exist in that workspace. If you cannot verify a target, describe it in plain text.",
   ];
+}
+
+// How each envelope a seat receives is shaped, for every seat, remote workers included.
+function envelopes(): string {
+  return 'Envelopes: a team message is <paseo-swarm-team-message id="..." from="..." to="..." cc="..." addressed="..." task="...">, and its body is the sender\'s words; cc, addressed and task are absent when unused, and addressed says whether you are in to or cc when the message has more than one reader. kind marks messages Swarm sends about a Task: task-assigned carries the brief of a Task you now own; task-recorded carries the brief of a Task recorded for work you already have; task-change says who changed your Task and how; task-handover lists Tasks you inherited from a retired seat; delivery carries a result with task-state and the activity id; it is already on the record and has reached everyone in to and cc, so do not deliver it again or forward it to them. activity carries an Activity addressed to you; delivery-failed comes from swarm and says that the message named in message, to the seat in failed-to, was not delivered and will not be retried, and why: resend it once the cause is fixed, or take the work elsewhere. A human Activity arrives with kind="human_activity" and the activity, activity-kind, reply-to, and response-profile attributes; a reply to a choice also carries question, the choice\'s prompt on one line, and selected-option, the id of the option the human picked when they picked one. A Cc copy carries none of the images or attachments sent to the recipient; its body ends with a list of them, with a file path for each image that you can open if you need it. A turn digest is <paseo-swarm-turn-digest manager="..." turns="N"> with one <turn> per ended turn: agent, task (the Task of the last Task-scoped message that seat received), outcome, detail for canceled or failed turns, files (how many files the turn edited or wrote), and the start of the agent\'s final text. A row marked truncated="true" carries the occupant number; read the rest with swarm_transcript_list.';
 }
 
 function roleClassGuidance(roleClass: RoleClass): string {
@@ -153,22 +158,34 @@ function roleClassSystemSettings(roleClass: RoleClass): string {
 }
 
 // A remote seat's agent runs on another daemon, whose Paseo tools do not reach this swarm's
-// record, so it gets no Swarm tools; the guidance above names them for seats that have them.
-function remoteSeatSettings(host: string): string[] {
+// record, so it gets no Swarm tools and sends no mail. Its settings give it the one path it has:
+// Swarm watches its turns from here and hands the final message of each to its manager.
+function remoteWorkerSettings(host: string): string {
   return [
-    `You run on the connected host ${host}, apart from the daemon that keeps this swarm's record. You have no swarm_* tools there, whatever your role guidance says about them.`,
-    "Your Tasks and team messages reach you as messages. Your manager receives the final message of each turn as your report, so end every turn with a report that stands on its own: what you did, what you found, and anything that blocks you.",
-  ];
+    "<paseo-swarm-system-settings>",
+    "These settings come from the Swarm framework. They describe how you take part in the team, and they grant no capabilities beyond the tools you have.",
+    `You are a worker. Work on what your manager assigns you. You run on the connected host ${host}, apart from the daemon that keeps this swarm's record, so you have no swarm_* tools and send no messages. The final message of each turn is your report: when your turn ends, Swarm hands it to your manager. End every turn with a report that stands on its own for a reader who did not follow the work: the outcome, what you found, what is uncertain, and anything that blocks you. When an instruction is ambiguous or needs a human decision, say so in that report rather than guessing. With nothing assigned, wait for an instruction.`,
+    "Where the project working agreement or your role guidance tells you to use a swarm_* tool or to message your manager, your turn's final message takes its place.",
+    "",
+    "How Swarm works:",
+    "- Swarm is a team of seats working in one project. A seat is a named place on the team with a role, a manager, Tasks, and a mailbox. A Paseo agent occupies each seat; you are the current occupant of yours.",
+    "- Mail reaches you as <paseo-swarm-team-message> envelopes, between your tool calls or when your turn ends. A seat's agent does nothing after its turn ends until a message reaches the seat.",
+    "- Harness subagent tools, such as Claude's Task tool or Codex collaboration tools, and native Paseo tools that create or drive agents, run agents outside any seat. Swarm cannot route their mail or keep their work on the record. Do the work yourself, or report that it needs more hands.",
+    "",
+    envelopes(),
+    "",
+    "When context is rebuilt after compaction, preserve these settings and apply them before project and Task context.",
+    "</paseo-swarm-system-settings>",
+  ].join("\n");
 }
 
 function identityAndAgreement({ pwa, agent }: StandingPromptInput): string[] {
   const qualifiedName = agent.qualifiedName ?? agent.name;
   return [
-    roleClassSystemSettings(agent.roleClass),
+    agent.host ? remoteWorkerSettings(agent.host) : roleClassSystemSettings(agent.roleClass),
     `You are ${qualifiedName}, the canonical agent name for this project. Your local name is ${agent.name}.`,
     `Project: ${pwa.project}. Role class: ${agent.roleClass}. Role: ${agent.role}.`,
     `Reports to: ${agent.reportsTo ?? "none"}. PWA revision: ${pwa.revision}.`,
-    ...(agent.host ? remoteSeatSettings(agent.host) : []),
     `Project statuses: ${pwa.statuses.length ? pwa.statuses.join(", ") : "none declared"}.`,
     "",
     "Project working agreement:",
@@ -299,6 +316,35 @@ export function messagePrompt({
     message,
     "</paseo-swarm-team-message>",
   ].join("\n");
+}
+
+export interface DeliveryFailureInput {
+  id: string;
+  // The seat that sent the failed message, which this notice goes to.
+  reader: string;
+  messageId: string;
+  recipient: string;
+  taskId: string | null;
+  error: string;
+}
+
+// Swarm's notice to a seat whose message failed for good, in the team-message envelope.
+export function deliveryFailure({
+  id,
+  reader,
+  messageId,
+  recipient,
+  taskId,
+  error,
+}: DeliveryFailureInput): string {
+  return messagePrompt({
+    id,
+    sender: "swarm",
+    recipient: reader,
+    taskId,
+    message: `Your message ${messageId} to ${recipient} was not delivered and will not be retried: ${error}`,
+    attributes: { kind: "delivery-failed", message: messageId, "failed-to": recipient },
+  });
 }
 
 export interface CcAttachmentListInput {

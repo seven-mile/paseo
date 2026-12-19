@@ -36,6 +36,9 @@ export const rosterSeatSchema = z.object({
   role: z.string().optional(),
   reportsTo: z.string().nullable(),
   workspaceId: z.string().nullable(),
+  // The connected host that runs a worker seat's agent, when it is not the swarm's own host. Its
+  // workspaceId is a workspace there.
+  host: z.string().optional(),
   retired: z.boolean(),
   // Why the seat's agent will be replaced when mail next wakes it.
   pending: z.object({ kind: z.string(), reason: z.string() }).nullable().optional(),

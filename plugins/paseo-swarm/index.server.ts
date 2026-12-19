@@ -1,7 +1,13 @@
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { syncAuthoredArtifacts } from "./server/artifacts";
-import { flushMailbox, markConsumed, noteTurnEnded, noteTurnStarted } from "./server/mailbox";
+import {
+  flushMailbox,
+  markConsumed,
+  noteTurnEnded,
+  noteTurnStarted,
+  stopHostRetries,
+} from "./server/mailbox";
 import { migrateStore } from "./server/migration";
 import { notifyManager, registerOperations } from "./server/operations";
 import { releaseHosts } from "./server/hosts";
@@ -75,6 +81,7 @@ export default function contribute(server: PluginServerContext) {
   });
   return async () => {
     onRemoteTurnEnded(null);
+    stopHostRetries();
     await releaseHosts();
   };
 }

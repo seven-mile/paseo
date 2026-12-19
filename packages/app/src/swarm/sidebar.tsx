@@ -162,7 +162,13 @@ function PlannerGroup({
   // its first message there.
   const openAgent = useCallback(
     (agent: Agent) =>
-      openSwarmSeat({ serverId, seatId: agent.id, workspaceId: agent.workspaceId, isCompact }),
+      openSwarmSeat({
+        serverId,
+        seatId: agent.id,
+        workspaceId: agent.workspaceId,
+        host: agent.host,
+        isCompact,
+      }),
     [isCompact, serverId],
   );
   const supervisors = useMemo(
@@ -744,7 +750,10 @@ function RosterEntry({
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
-  const { runtimeAgent, statusLabel, bucket } = useRosterStatus(serverId, agent.paseoAgentId);
+  const { runtimeAgent, statusLabel, bucket } = useRosterStatus(
+    agent.host ?? serverId,
+    agent.paseoAgentId,
+  );
   const metadata = [
     t(`swarm.roles.${agent.roleClass}`),
     agent.paseoAgentId ? statusLabel : t("swarm.sidebar.notStarted"),

@@ -18,19 +18,59 @@ interface OpenHost {
 
 const open = new Map<string, OpenHost>();
 
+// Marks an error from opening a host's route, which says the host cannot be reached now.
+const ROUTE_FAILED = "paseoSwarmRouteFailed";
+
 // The routed API for a connected host, opened on first use.
 export function hostApi(serverId: string, context: HostContext): Promise<PaseoApi> {
   const current = open.get(serverId);
   if (current && current.origin === context.paseo) return current.api;
   if (current) void releaseHost(serverId, current);
-  const api = context.paseo.hosts.client(serverId);
+  const api = context.paseo.hosts.client(serverId).catch((error: unknown) => {
+    // A failed open is forgotten, so the next call tries again.
+    if (open.get(serverId) === entry) open.delete(serverId);
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+      [ROUTE_FAILED]: true,
+    });
+  });
   const entry = { origin: context.paseo, api };
   open.set(serverId, entry);
-  // A failed open is forgotten, so the next call tries again.
-  api.catch(() => {
-    if (open.get(serverId) === entry) open.delete(serverId);
-  });
   return api;
+}
+
+let self: { origin: PaseoApi; serverId: Promise<string> } | null = null;
+
+// This daemon's own serverId, as its connected hosts know it.
+export function selfServerId(context: HostContext): Promise<string> {
+  if (self?.origin === context.paseo) return self.serverId;
+  const serverId = context.paseo.hosts.list().then((directory) => directory.self.serverId);
+  const entry = { origin: context.paseo, serverId };
+  self = entry;
+  serverId.catch(() => {
+    if (self === entry) self = null;
+  });
+  return serverId;
+}
+
+// True when a call failed because the host or the link to it is down, rather than because the
+// host refused it: the route did not open, the connection dropped, or the request timed out. The
+// same send can go again once the host is back, and its messageId keeps it from landing twice.
+export function hostUnreachable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ((error as { [ROUTE_FAILED]?: boolean })[ROUTE_FAILED]) return true;
+  const code = (error as { code?: unknown }).code;
+  return (
+    error.name === "DaemonConnectionError" ||
+    code === "DAEMON_CONNECTION_LOST" ||
+    code === "DAEMON_REQUEST_TIMEOUT"
+  );
+}
+
+// Drops a host's route after a call found it down, so the next call opens a new one rather than
+// reusing a route that may never recover.
+export function forgetHostRoute(serverId: string, error: unknown): void {
+  const entry = open.get(serverId);
+  if (entry && hostUnreachable(error)) void releaseHost(serverId, entry);
 }
 
 async function releaseHost(serverId: string, entry: OpenHost): Promise<void> {

@@ -116,6 +116,12 @@ export const ptBR: TranslationResources = {
         "O ocupante {{number}} deixou o posto {{time}}. Mensagens ao posto vão para o ocupante atual.",
       backToCurrent: "Voltar ao ocupante atual",
       startsSeat: "Sua mensagem inicia {{name}}.",
+      remoteNote:
+        "Roda em {{host}} para o swarm de {{roster}}. Seu correio e suas Tasks ficam nesse swarm.",
+      remoteHint:
+        "Adicione o host deste assento ao app para ver a conversa. As mensagens enviadas daqui continuam chegando ao assento.",
+      rosterUnavailable:
+        "O host que guarda o swarm deste assento não está conectado, então o assento não pode ser mostrado aqui.",
       startsHint:
         "O Swarm a entrega pela caixa de correio do posto, e o novo agente começa com ela.",
       placeholder: "Mensagem para {{name}}",

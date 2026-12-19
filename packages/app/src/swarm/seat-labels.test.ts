@@ -31,6 +31,25 @@ describe("seat labels", () => {
     expect(seatIdOfAgent(agent("blank", { "paseo-swarm.seat-id": " " }))).toBeNull();
   });
 
+  it("opens an agent that runs here for a swarm on another host as that host's seat", () => {
+    const agents = new Map([
+      [
+        "riscv-1",
+        agent("riscv-1", {
+          "paseo-swarm.seat-id": "seat-riscv",
+          "paseo-swarm.roster-server-id": "srv_home",
+        }),
+      ],
+    ]);
+    const visibility = deriveWorkspaceAgentVisibility({
+      sessionAgents: agents,
+      workspaceId: "ws-1",
+    });
+    expect([...visibility.autoOpenTargetByAgentId]).toEqual([
+      ["riscv-1", { kind: "swarm_seat", seatId: "seat-riscv", rosterServerId: "srv_home" }],
+    ]);
+  });
+
   it("hides only the seat's agents that have no tab of their own", () => {
     expect(
       agentsShownOnlyBySeatTab({

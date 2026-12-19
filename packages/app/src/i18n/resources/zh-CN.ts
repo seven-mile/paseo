@@ -115,6 +115,10 @@ export const zhCN: TranslationResources = {
       viewingPast: "占用者 {{number}} 已于{{time}}离开席位。发给席位的消息会送到当前占用者。",
       backToCurrent: "回到当前占用者",
       startsSeat: "你的消息会启动 {{name}}。",
+      remoteNote:
+        "在 {{host}} 上为 {{roster}} 上的 Swarm 运行。它的邮件和 Task 仍由那个 Swarm 保管。",
+      remoteHint: "将此席位的主机添加到应用即可查看对话。在这里发送的消息仍会送达席位。",
+      rosterUnavailable: "保管此席位 Swarm 的主机未连接，因此无法在此显示该席位。",
       startsHint: "Swarm 通过席位邮箱投递，新智能体会从这条消息开始。",
       placeholder: "给 {{name}} 发消息",
       pending: "将在你的下一条消息时生效：{{reason}}",
