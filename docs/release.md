@@ -9,9 +9,10 @@ The Swarm fork ships from `swarm-vX.Y.Z-swarm.N` tags, not `v*` tags. Pushing on
 and x64), the Windows installers (x64 and arm64), the Android APK, and the `@paseo-swarm/*` CLI
 archive from the tagged commit. It publishes one GitHub Release with every asset and one
 `SHA256SUMS.txt` only after all builds pass, so a failed platform leaves no partial release. To
-rebuild an existing tag, run the workflow with that tag. A version with any suffix other than
+rebuild an existing tag, run the workflow with that tag; it deletes assets the rebuild no longer produces and fails if the published set differs from `SHA256SUMS.txt`. A version with any suffix other than
 `-swarm.N` is marked prerelease. The release notes link this tag's own assets, never
-`releases/latest`.
+`releases/latest`, and `scripts/swarm-release-notes.mjs` renders the CLI install snippet that the
+workflow runs against the built archive before publishing.
 
 The rest of this doc covers upstream `v*` releases.
 

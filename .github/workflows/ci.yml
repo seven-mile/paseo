@@ -241,6 +241,9 @@ jobs:
       - name: Verify daemon runtime trace contract
         run: node --test scripts/trace-daemon.test.mjs
 
+      - name: Verify Swarm release packaging and install snippet
+        run: node --test scripts/pack-paseo-swarm-cli.test.mjs scripts/swarm-release-notes.test.mjs
+
       - name: Build server stack
         run: npm run build:server
 

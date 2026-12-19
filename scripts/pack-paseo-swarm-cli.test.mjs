@@ -155,7 +155,11 @@ test("release-swarm.yml publishes every platform in one release after all builds
   assert.equal(ARCHIVE_FILENAME, "paseo-swarm-cli-packs.tar.gz");
   assert.equal(CHECKSUMS_FILENAME, "SHA256SUMS.txt");
   assert.match(raw, /paseo-swarm-cli-packs\.tar\.gz/);
-  // Install instructions must pin this release's asset, never whatever release is latest.
-  assert.match(raw, /releases\/download\/\$\{TAG\}/);
   assert.doesNotMatch(raw, /releases\/latest/);
+  // The notes come from swarm-release-notes.mjs, and the CLI job runs that same install snippet.
+  const cliSteps = parsed.jobs.cli.steps.map((step) => step.run ?? "").join("\n");
+  assert.match(cliSteps, /swarm-release-notes\.mjs --install-only/);
+  const publishSteps = publish.steps.map((step) => step.run ?? "").join("\n");
+  assert.match(publishSteps, /swarm-release-notes\.mjs --repo/);
+  assert.match(publishSteps, /releases\/assets\/\$id/);
 });

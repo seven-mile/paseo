@@ -108,6 +108,22 @@ jobs:
           done
           test -s "$verify_dir/staging-manifest.json" || { echo "Missing staging-manifest.json"; exit 1; }
 
+      # Run the exact install snippet the release notes publish, against this archive.
+      - name: Smoke-test the published install snippet
+        env:
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          smoke="$(mktemp -d)"
+          node scripts/swarm-release-notes.mjs --install-only \
+            --version "$RELEASE_VERSION" \
+            --archive-url "file://$RUNNER_TEMP/swarm-cli/paseo-swarm-cli-packs.tar.gz" > "$smoke/install.sh"
+          cat "$smoke/install.sh"
+          (cd "$smoke" && NPM_CONFIG_PREFIX="$smoke/prefix" NPM_CONFIG_IGNORE_SCRIPTS=true bash -euo pipefail install.sh)
+          (cd "$smoke" && "$smoke/prefix/bin/paseo-swarm" --version)
+          installed="$(node -p "require('$smoke/prefix/lib/node_modules/@paseo-swarm/cli/package.json').version")"
+          [[ "$installed" == "$RELEASE_VERSION" ]] || { echo "::error::Installed $installed, expected $RELEASE_VERSION"; exit 1; }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-cli
@@ -270,6 +286,15 @@ jobs:
           path: assets
           merge-multiple: true
 
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          sparse-checkout: scripts
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
       - name: Write checksums and release notes
         env:
           REPO: ${{ github.repository }}
@@ -278,46 +303,13 @@ jobs:
           SHA: ${{ needs.meta.outputs.sha }}
         run: |
           set -euo pipefail
-          cd assets
-          sha256sum -- * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
           for pattern in '*.dmg' '*.exe' '*.apk' 'paseo-swarm-cli-packs.tar.gz'; do
-            compgen -G "$pattern" > /dev/null || { echo "::error::No $pattern asset"; exit 1; }
+            compgen -G "assets/$pattern" > /dev/null || { echo "::error::No $pattern asset"; exit 1; }
           done
-
-          list() { local out="" f; for f in "$@"; do out+="${out:+, }\`$f\`"; done; echo "$out"; }
-          dmgs="$(list *.dmg)"
-          exes="$(list *.exe)"
-          apks="$(list *.apk)"
-          base="https://github.com/${REPO}/releases/download/${TAG}"
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Paseo Swarm \`${VERSION}\`, built from \`${SHA}\`. Every asset below comes from this commit; verify downloads against \`SHA256SUMS.txt\`.
-
-          | Platform | Assets |
-          | --- | --- |
-          | macOS | ${dmgs} (ad-hoc signed: right-click > Open on first launch) |
-          | Windows | ${exes} |
-          | Android | ${apks} (\`local.sevenmile.paseo.swarm\`, installs next to upstream Paseo) |
-          | CLI | \`paseo-swarm-cli-packs.tar.gz\` (\`@paseo-swarm/*\` packages, headless server without the bundled Web UI) |
-
-          ### Install the CLI
-
-          \`\`\`bash
-          tmp="\$(mktemp -d)"
-          curl -fsSL ${base}/paseo-swarm-cli-packs.tar.gz | tar -xz -C "\$tmp"
-          npm install -g \\
-            "@getpaseo/highlight@file:\$tmp"/paseo-swarm-highlight-*.tgz \\
-            "@getpaseo/relay@file:\$tmp"/paseo-swarm-relay-*.tgz \\
-            "@getpaseo/protocol@file:\$tmp"/paseo-swarm-protocol-*.tgz \\
-            "@getpaseo/client@file:\$tmp"/paseo-swarm-client-*.tgz \\
-            "@getpaseo/plugin@file:\$tmp"/paseo-swarm-plugin-*.tgz \\
-            "@getpaseo/server@file:\$tmp"/paseo-swarm-server-*.tgz \\
-            "\$tmp"/paseo-swarm-cli-*.tgz
-          rm -rf "\$tmp"
-          \`\`\`
-
-          To keep it apart from an existing global \`@getpaseo/cli\`, pass \`--prefix ~/.local/paseo-swarm\` to \`npm install -g\` and add \`~/.local/paseo-swarm/bin\` to \`PATH\`.
-          EOF
+          (cd assets && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          node scripts/swarm-release-notes.mjs --repo "$REPO" --tag "$TAG" --version "$VERSION" \
+            --sha "$SHA" --assets-dir assets > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
 
       - name: Create or update the release
         env:
@@ -335,6 +327,15 @@ jobs:
             flags=(--latest)
           fi
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            # A rebuild can rename assets (a new version string, a dropped arch). Delete every
+            # asset this run doesn't produce so the release matches SHA256SUMS.txt exactly.
+            gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' |
+              while read -r id name; do
+                if [[ ! -f "assets/$name" ]]; then
+                  echo "Deleting stale asset $name"
+                  gh api -X DELETE "repos/$REPO/releases/assets/$id"
+                fi
+              done
             gh release upload "$TAG" assets/* --clobber --repo "$REPO"
             gh release edit "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" --repo "$REPO"
           else
@@ -350,3 +351,19 @@ jobs:
             cat assets/SHA256SUMS.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify published assets match the checksum manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          expected="$(cd assets && { awk '{print $2}' SHA256SUMS.txt; echo SHA256SUMS.txt; } | sort)"
+          published="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name' | sort)"
+          if [[ "$expected" != "$published" ]]; then
+            echo "::error::Release assets differ from SHA256SUMS.txt"
+            diff <(echo "$expected") <(echo "$published") || true
+            exit 1
+          fi
+          echo "$published"
