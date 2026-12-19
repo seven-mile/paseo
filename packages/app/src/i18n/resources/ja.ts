@@ -100,6 +100,7 @@ export const ja: TranslationResources = {
       tasksFor: "{{name}} のタスク",
       loadingAgents: "エージェントを読み込み中…",
       planners: "プランナー",
+      plannersOnHost: "プランナー · {{host}}",
       noPlanners: "プランナーはまだいません",
       declarePlanners: "swarm.yaml にプランナーを追加し、paseo-swarm swarm up を実行してください。",
       notStarted: "未開始",

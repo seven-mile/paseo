@@ -29,6 +29,7 @@ import { StatusRing } from "@/components/status-ring";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { usePluginInstallations } from "@/plugins/registry";
+import { useHosts } from "@/runtime/host-runtime";
 import type { InstalledPlugin } from "@/plugins/types";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import type { Theme } from "@/styles/theme";
@@ -952,10 +953,16 @@ function RosterMenuEntry({
 
 function HostRoster({
   plugin,
+  showHost,
   parentGestureRef,
   dragGestureHostActive,
-}: SwarmSidebarGestureProps & { plugin: InstalledPlugin }) {
+}: SwarmSidebarGestureProps & {
+  plugin: InstalledPlugin;
+  /** With several Swarm hosts, each roster names its host so an empty one reads as that host's. */
+  showHost: boolean;
+}) {
   const { t } = useTranslation();
+  const hostLabel = useHosts().find((host) => host.serverId === plugin.serverId)?.label;
   const selection = useActiveWorkspaceSelection();
   const isCompact = useIsCompactFormFactor();
   // Subscribe once per host to the same workspace/activity indexes used by Classical.
@@ -1092,7 +1099,11 @@ function HostRoster({
   return (
     <View>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{t("swarm.sidebar.planners")}</Text>
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          {showHost && hostLabel
+            ? t("swarm.sidebar.plannersOnHost", { host: hostLabel })
+            : t("swarm.sidebar.planners")}
+        </Text>
       </View>
       <DraggableList
         testID={`swarm-planner-list-${plugin.serverId}`}
@@ -1203,6 +1214,7 @@ export function SwarmSidebar({
           <HostRoster
             key={plugin.serverId}
             plugin={plugin}
+            showHost={installations.length > 1}
             parentGestureRef={parentGestureRef}
             dragGestureHostActive={dragGestureHostActive}
           />

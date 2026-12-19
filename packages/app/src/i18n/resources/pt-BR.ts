@@ -100,6 +100,7 @@ export const ptBR: TranslationResources = {
       tasksFor: "Tarefas de {{name}}",
       loadingAgents: "Carregando agentes…",
       planners: "Planejadores",
+      plannersOnHost: "Planejadores · {{host}}",
       noPlanners: "Ainda não há planejadores",
       declarePlanners: "Adicione planejadores ao swarm.yaml e execute paseo-swarm swarm up.",
       notStarted: "Não iniciado",

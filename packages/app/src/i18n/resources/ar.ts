@@ -100,6 +100,7 @@ export const ar: TranslationResources = {
       tasksFor: "مهام {{name}}",
       loadingAgents: "جارٍ تحميل الوكلاء…",
       planners: "المخططون",
+      plannersOnHost: "المخططون · {{host}}",
       noPlanners: "لا يوجد مخططون بعد",
       declarePlanners: "أضف مخططين إلى swarm.yaml ثم شغّل paseo-swarm swarm up.",
       notStarted: "لم يبدأ",

@@ -100,6 +100,7 @@ export const zhCN: TranslationResources = {
       tasksFor: "{{name}} 的任务",
       loadingAgents: "正在加载智能体…",
       planners: "规划者",
+      plannersOnHost: "规划者 · {{host}}",
       noPlanners: "暂无规划者",
       declarePlanners: "在 swarm.yaml 中添加规划者，然后运行 paseo-swarm swarm up。",
       notStarted: "未启动",

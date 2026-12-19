@@ -100,6 +100,7 @@ export const ru: TranslationResources = {
       tasksFor: "Задачи {{name}}",
       loadingAgents: "Загрузка агентов…",
       planners: "Планировщики",
+      plannersOnHost: "Планировщики · {{host}}",
       noPlanners: "Планировщиков пока нет",
       declarePlanners: "Добавьте планировщиков в swarm.yaml и выполните paseo-swarm swarm up.",
       notStarted: "Не запущен",

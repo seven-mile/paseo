@@ -99,6 +99,7 @@ export const en = {
       tasksFor: "Tasks for {{name}}",
       loadingAgents: "Loading agents…",
       planners: "Planners",
+      plannersOnHost: "Planners · {{host}}",
       noPlanners: "No planners yet",
       declarePlanners: "Add planners to swarm.yaml, then run paseo-swarm swarm up.",
       notStarted: "Not started",

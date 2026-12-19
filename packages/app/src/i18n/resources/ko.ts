@@ -100,6 +100,7 @@ export const ko: TranslationResources = {
       tasksFor: "{{name}}의 작업",
       loadingAgents: "에이전트 불러오는 중…",
       planners: "플래너",
+      plannersOnHost: "플래너 · {{host}}",
       noPlanners: "아직 플래너가 없습니다",
       declarePlanners: "swarm.yaml에 플래너를 추가한 다음 paseo-swarm swarm up을 실행하세요.",
       notStarted: "시작 전",
