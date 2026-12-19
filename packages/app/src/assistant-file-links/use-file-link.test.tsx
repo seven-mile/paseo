@@ -18,6 +18,7 @@ import {
   type PaneContextValue,
 } from "@/panels/pane-context";
 import { RetainedPanelActivity } from "@/components/retained-panel";
+import { workspaceRef } from "@/workspace/ref";
 import { ToastApiProvider } from "@/contexts/toast-api-context";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
@@ -153,8 +154,7 @@ function createWrapper(input: { client: TestClient; openedFiles: OpenedFile[]; t
 }
 
 const CANONICAL_PANE: PaneContextValue = {
-  serverId: "server-1",
-  workspaceId: "source",
+  workspace: workspaceRef("server-1", "source"),
   host: "explorer",
   tabId: "source-tab",
   target: { kind: "file", path: "report.md" },

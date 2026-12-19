@@ -22,7 +22,8 @@ import { resolveSwarmTaskReference, swarmTaskBoardSchema } from "./task-model";
 const CanonicalLinkContext = createContext<((uri: string) => boolean) | null>(null);
 
 export function SwarmCanonicalLinkProvider({ children }: { children: ReactNode }) {
-  const { serverId, workspaceId, tabId, host, target } = usePaneContext();
+  const { workspace, tabId, host, target } = usePaneContext();
+  const { serverId, workspaceId } = workspace;
   const { isWorkspaceFocused, isPaneFocused, focusPane } = usePaneFocus();
   const active = useRetainedPanelActive() && isWorkspaceFocused;
   const isCompact = useIsCompactFormFactor();
@@ -40,7 +41,7 @@ export function SwarmCanonicalLinkProvider({ children }: { children: ReactNode }
   }, []);
   useLayoutEffect(() => {
     generation.current += 1;
-  }, [serverId, workspaceId, tabId, host, target]);
+  }, [workspace, tabId, host, target]);
   useLayoutEffect(() => {
     if (!active || !isPaneFocused) generation.current += 1;
   }, [active, isPaneFocused]);
@@ -48,19 +49,17 @@ export function SwarmCanonicalLinkProvider({ children }: { children: ReactNode }
   const canDeliver = useStableEvent(
     (
       capturedGeneration: number,
-      source: Pick<PaneContextValue, "serverId" | "workspaceId" | "tabId" | "host" | "target">,
+      source: Pick<PaneContextValue, "workspace" | "tabId" | "host" | "target">,
     ) => {
       if (!mounted.current || !active || generation.current !== capturedGeneration) return false;
       if (
-        serverId !== source.serverId ||
-        workspaceId !== source.workspaceId ||
+        workspace !== source.workspace ||
         tabId !== source.tabId ||
         host !== source.host ||
         !workspaceTabTargetsEqual(target, source.target)
       )
         return false;
-      const layout =
-        useWorkspaceLayoutStore.getState().layoutByWorkspace[`${serverId}:${workspaceId}`];
+      const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspace.key];
       const pane = layout && findPaneContainingTab(layout.root, tabId);
       const tab =
         layout && collectAllTabs(layout.root).find((candidate) => candidate.tabId === tabId);
@@ -80,7 +79,7 @@ export function SwarmCanonicalLinkProvider({ children }: { children: ReactNode }
     if (!/^paseo-swarm:\/\//i.test(uri)) return true;
     if (!mounted.current || !active) return false;
     focusPane();
-    const source = { serverId, workspaceId, tabId, host, target };
+    const source = { workspace, tabId, host, target };
     const capturedGeneration = generation.current;
     if (!canDeliver(capturedGeneration, source)) return false;
     const plugin = pluginRegistry

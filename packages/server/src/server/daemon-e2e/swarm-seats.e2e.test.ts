@@ -1,7 +1,4 @@
 import { execSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { afterEach, expect, test } from "vitest";
@@ -15,6 +12,7 @@ import { MockLoadTestAgentClient } from "../agent/providers/mock-load-test-agent
 import { BuiltinPluginLoader } from "../plugins/builtin/index.js";
 import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
+import { createTempDir, removeTempDir } from "../../test-utils/temp-dir.js";
 
 interface Seat {
   name: string;
@@ -110,8 +108,8 @@ test("a Swarm seat starts on its first message, moves to another provider, and b
     if (roleClass === "supervisor") expect(tools).toEqual(expect.arrayContaining(managerTools));
     else for (const tool of managerTools) expect(tools).not.toContain(tool);
   };
-  const root = await mkdtemp(path.join(os.tmpdir(), "swarm-seats-e2e-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const root = await createTempDir("swarm-seats-e2e-", { cleanup: "manual" });
+  cleanups.push(() => removeTempDir(root));
   execSync("git init -b main", { cwd: root, stdio: "pipe" });
   setEnv(
     "PASEO_SWARM_PWA_ROOT",
@@ -278,8 +276,8 @@ class PromptRecordingMockClient extends MockLoadTestAgentClient {
 // message starts, as the image and attachment blocks of its prompt.
 test("a person's image and attachment reach a seat's agent through its mailbox", async () => {
   const mock = new PromptRecordingMockClient();
-  const root = await mkdtemp(path.join(os.tmpdir(), "swarm-seat-attachments-e2e-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const root = await createTempDir("swarm-seat-attachments-e2e-", { cleanup: "manual" });
+  cleanups.push(() => removeTempDir(root));
   execSync("git init -b main", { cwd: root, stdio: "pipe" });
   setEnv(
     "PASEO_SWARM_PWA_ROOT",

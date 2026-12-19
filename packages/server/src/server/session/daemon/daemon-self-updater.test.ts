@@ -10,11 +10,9 @@ describe("DaemonSelfUpdater fork policy", () => {
       const inspect = vi.spyOn(npmGlobalPaseoCli, "inspect").mockImplementation(async () => {
         throw new Error("Unexpected npm inspection");
       });
-      const installLatest = vi
-        .spyOn(npmGlobalPaseoCli, "installLatest")
-        .mockImplementation(async () => {
-          throw new Error("Unexpected npm install");
-        });
+      const install = vi.spyOn(npmGlobalPaseoCli, "install").mockImplementation(async () => {
+        throw new Error("Unexpected npm install");
+      });
       const resolveCurrentServerPackageRoot = vi
         .spyOn(daemonInstallOriginRuntime, "resolveCurrentServerPackageRoot")
         .mockImplementation(() => {
@@ -35,12 +33,12 @@ describe("DaemonSelfUpdater fork policy", () => {
           newVersion: null,
         });
         expect(inspect).not.toHaveBeenCalled();
-        expect(installLatest).not.toHaveBeenCalled();
+        expect(install).not.toHaveBeenCalled();
         expect(resolveCurrentServerPackageRoot).not.toHaveBeenCalled();
         expect(onProgress).not.toHaveBeenCalled();
       } finally {
         inspect.mockRestore();
-        installLatest.mockRestore();
+        install.mockRestore();
         resolveCurrentServerPackageRoot.mockRestore();
       }
     },

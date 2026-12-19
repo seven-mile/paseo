@@ -15,6 +15,7 @@ import {
 import { SwarmTaskSurface } from "./task-surface";
 import { openSwarmTaskSurfaceState, type SwarmTaskReference } from "./task-model";
 import { buildPanelInstanceKey } from "@/panels/panel-instance-attributes";
+import { workspaceRef } from "@/workspace/ref";
 import {
   ensureSwarmTasksTab,
   openSwarmReference,
@@ -63,7 +64,7 @@ function retainTasksState(serverId: string, workspaceId: string, tabId: string) 
     resolveWorkspaceMapKeyByIdentity({ workspaces: initialSession?.workspaces, workspaceId }),
   );
   if (initialSession?.hasHydratedWorkspaces && !workspaceExists) return null;
-  const key = buildPanelInstanceKey({ serverId, workspaceId, tabId });
+  const key = buildPanelInstanceKey({ workspace: workspaceRef(serverId, workspaceId), tabId });
   let entry = retainedTasks.get(key);
   if (!entry) {
     entry = {
@@ -144,7 +145,7 @@ export function SwarmTasksContent({
   const selection = useMemo(() => readSwarmTaskSelection(backingTab?.state), [backingTab?.state]);
   const backingTabId = backingTab?.tabId;
   const retainedKey = backingTabId
-    ? buildPanelInstanceKey({ serverId, workspaceId, tabId: backingTabId })
+    ? buildPanelInstanceKey({ workspace: workspaceRef(serverId, workspaceId), tabId: backingTabId })
     : null;
   const [attached, setAttached] = useState<{
     key: string;
@@ -364,7 +365,8 @@ export function SwarmTasksContent({
 }
 
 function SwarmTasksPanel() {
-  const { serverId, workspaceId, tabId, host } = usePaneContext();
+  const { workspace, tabId, host } = usePaneContext();
+  const { serverId, workspaceId } = workspace;
   return (
     <SwarmTasksContent
       serverId={serverId}

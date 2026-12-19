@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import pino from "pino";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import { PromptImageStore } from "./prompt-images.js";
 
 const logger = pino({ level: "silent" });
@@ -11,11 +11,11 @@ const logger = pino({ level: "silent" });
 describe("PromptImageStore", () => {
   const roots: string[] = [];
   afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    for (const root of roots.splice(0)) removeTempDirSync(root);
   });
 
   function createStore(): { root: string; store: PromptImageStore } {
-    const root = mkdtempSync(path.join(tmpdir(), "prompt-images-"));
+    const root = createTempDirSync("prompt-images-", { cleanup: "manual" });
     roots.push(root);
     return { root, store: new PromptImageStore(root, logger) };
   }

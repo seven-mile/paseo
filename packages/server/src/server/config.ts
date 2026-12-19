@@ -1,4 +1,5 @@
 import { configurationEnvironment } from "./config-environment.js";
+import { DEFAULT_DAEMON_PORT } from "./daemon-config-layout.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +39,6 @@ export {
 } from "./persisted-config.js";
 export { getMainListenAddress } from "./listeners.js";
 
-const DEFAULT_PORT = 6769;
 const DEFAULT_RELAY_ENDPOINT = "relay.paseo.sh:443";
 const DEFAULT_TRUSTED_PROXIES = ["loopback"];
 
@@ -510,7 +510,7 @@ export function resolveListenAddress(
     cli?.listen ??
     env.PASEO_LISTEN ??
     persisted.daemon?.listen ??
-    `127.0.0.1:${env.PORT ?? DEFAULT_PORT}`
+    `127.0.0.1:${env.PORT ?? DEFAULT_DAEMON_PORT}`
   );
 }
 

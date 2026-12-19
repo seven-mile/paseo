@@ -35,8 +35,16 @@ async function allowSwarmPluginPrompts(page: Page): Promise<void> {
     async () => {
       const allow = page.getByTestId("plugin-execution-approval-allow");
       // A setup window can open over the prompt; then dispatch the press so it still reaches Allow.
-      await allow.click({ timeout: 2_000 }).catch(() => allow.dispatchEvent("click"));
+      // The handler can also fire while an answered prompt fades out and unmounts, so both
+      // presses give up quickly instead of waiting for an Allow that is gone.
+      await allow
+        .click({ timeout: 2_000 })
+        .catch(() => allow.dispatchEvent("click", undefined, { timeout: 2_000 }))
+        .catch(() => undefined);
     },
+    // A fading prompt can stay in the DOM after its answer. Don't wait for it to hide; if it
+    // is still asking, the next action runs the handler again.
+    { noWaitAfter: true },
   );
 }
 

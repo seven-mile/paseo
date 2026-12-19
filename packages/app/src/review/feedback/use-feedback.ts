@@ -5,13 +5,12 @@ import {
   clearSentReviewDraftComments,
 } from "../store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
-import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import type { WorkspaceRef } from "@/workspace/ref";
 import { deriveWorkspaceTabModel } from "@/screens/workspace/workspace-tab-model";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useAppSettings } from "@/hooks/use-settings";
 import { dispatchComposerAgentMessage } from "@/composer/actions";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
-import { useSessionStore, selectAgentOptimisticSteerContext } from "@/stores/session-store";
 import { FLOATING_ACTION_BUTTON_CLEARANCE } from "@/components/ui/floating-action-button";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { controlHeightForLayout } from "@/components/ui/control-geometry";
@@ -31,24 +30,19 @@ const feedbackScope = createReviewFeedbackScope();
 
 export function useReviewFeedback(input: {
   reviewDraftKey: string;
-  serverId: string;
-  workspaceId?: string;
+  workspace: WorkspaceRef;
   attachment: FeedbackAttachment | null;
 }) {
-  const { serverId, reviewDraftKey, workspaceId } = input;
+  const { reviewDraftKey, workspace } = input;
+  const { serverId, key: workspaceKey } = workspace;
   const toast = useToast();
   const isCompact = useIsCompactFormFactor();
-  const workspaceKey = workspaceId
-    ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId })
-    : null;
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
   const { settings } = useAppSettings();
   const swarm = useInstalledPlugin(serverId, "paseo-swarm");
   const comments = useReviewDraftComments(reviewDraftKey);
-  const layout = useWorkspaceLayoutStore((store) =>
-    workspaceKey ? store.layoutByWorkspace[workspaceKey] : undefined,
-  );
+  const layout = useWorkspaceLayoutStore((store) => store.layoutByWorkspace[workspaceKey]);
   // The adapter keeps live host and diff inputs available to commands without reconstructing the workflow.
   const live = useRef({
     client,
@@ -68,14 +62,9 @@ export function useReviewFeedback(input: {
   };
   const model = useMemo(() => {
     const showSent = (recipient: FeedbackRecipient) =>
-      live.current.toast.show(
-        createElement(FeedbackSentMessage, {
-          recipient,
-          serverId,
-          workspaceId: workspaceId ?? "",
-        }),
-        { variant: "success" },
-      );
+      live.current.toast.show(createElement(FeedbackSentMessage, { recipient, workspace }), {
+        variant: "success",
+      });
     return feedbackScope.connect(reviewDraftKey, {
       read: () => ({
         comments: getReviewDraftComments(reviewDraftKey) ?? [],
@@ -105,11 +94,6 @@ export function useReviewFeedback(input: {
           attachments: [attachment],
           submission: createMessageSubmissionWriter(serverId),
           activeTurnBehavior,
-          ...selectAgentOptimisticSteerContext(
-            useSessionStore.getState().sessions[serverId],
-            target.agentId,
-            activeTurnBehavior,
-          ),
         });
         showSent(recipient);
       },
@@ -117,7 +101,7 @@ export function useReviewFeedback(input: {
         clearSentReviewDraftComments({ key: reviewDraftKey, comments: sentComments }),
       failedMessage: () => i18n.t("review.feedback.failed"),
     });
-  }, [reviewDraftKey, serverId, workspaceKey, workspaceId]);
+  }, [reviewDraftKey, serverId, workspace, workspaceKey]);
   useEffect(() => {
     model.refresh();
   }, [model, comments, layout, connected, input.attachment, swarm]);
@@ -135,10 +119,8 @@ export function useReviewFeedback(input: {
 }
 
 // The open agent tabs, and the open Swarm seat tabs while the host has Swarm.
-function readRecipients(workspaceKey: string | null, includeSeats: boolean): FeedbackRecipient[] {
-  const tabs = workspaceKey
-    ? useWorkspaceLayoutStore.getState().getWorkspaceTabs(workspaceKey)
-    : [];
+function readRecipients(workspaceKey: string, includeSeats: boolean): FeedbackRecipient[] {
+  const tabs = useWorkspaceLayoutStore.getState().getWorkspaceTabs(workspaceKey);
   const descriptors = deriveWorkspaceTabModel({ tabs }).tabs;
   const recipients: FeedbackRecipient[] = [];
   for (const { descriptor } of descriptors) {

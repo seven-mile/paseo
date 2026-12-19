@@ -1,14 +1,28 @@
 import { closesTabLayoutOnly } from "@getpaseo/protocol/agent-labels";
 import type { Agent } from "@/stores/session-store";
+import { isWorkspaceRootAgent } from "./workspace-root-policy";
 
 export type CloseAgentTabPolicy = { kind: "archive-on-close" } | { kind: "layout-only" };
 
 export function resolveCloseAgentTabPolicy(
-  agent: (Pick<Agent, "parentAgentId"> & Partial<Pick<Agent, "labels">>) | null | undefined,
+  agent:
+    | (Parameters<typeof isWorkspaceRootAgent>[0] & Partial<Pick<Agent, "archivedAt" | "labels">>)
+    | null
+    | undefined,
+  parentAgent?: Pick<Agent, "workspaceId" | "archivedAt">,
 ): CloseAgentTabPolicy {
-  if (agent?.parentAgentId || closesTabLayoutOnly(agent?.labels)) {
+  if (!agent) {
+    return { kind: "archive-on-close" };
+  }
+  // Swarm seat occupants close their tab without archiving; the seat owns their lifecycle.
+  if (agent.archivedAt != null || closesTabLayoutOnly(agent.labels)) {
     return { kind: "layout-only" };
   }
-
-  return { kind: "archive-on-close" };
+  if (isWorkspaceRootAgent(agent, parentAgent)) {
+    return { kind: "archive-on-close" };
+  }
+  if (!parentAgent || parentAgent.archivedAt != null) {
+    return { kind: "archive-on-close" };
+  }
+  return { kind: "layout-only" };
 }

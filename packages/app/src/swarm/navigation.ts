@@ -142,7 +142,6 @@ function navigateToSwarmTasks(input: {
   serverId: string;
   workspaceId: string;
   workspaceKey: string;
-  workspace?: { workspaceDirectory?: string; projectKind?: string };
   host: "main" | "explorer";
   isCompact: boolean;
 }): void {
@@ -214,7 +213,6 @@ export function openSwarmTasks(
   const workspaceId =
     resolveWorkspaceMapKeyByIdentity({ workspaces, workspaceId: input.workspaceId }) ??
     input.workspaceId;
-  const workspace = workspaces?.get(workspaceId);
   const workspaceKey = `${serverId}:${workspaceId}`;
   const layoutBeforeOpen = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
   const mainFocusedTab = layoutBeforeOpen
@@ -250,7 +248,6 @@ export function openSwarmTasks(
     serverId,
     workspaceId,
     workspaceKey,
-    workspace,
     host,
     isCompact,
   });

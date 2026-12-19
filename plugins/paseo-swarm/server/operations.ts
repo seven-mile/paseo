@@ -168,7 +168,7 @@ async function projectOfDirectory(
       page: { limit: 200, ...(cursor ? { cursor } : {}) },
     });
     for (const workspace of page.entries) {
-      if (workspace.workspaceDirectory) {
+      if (workspace.workspaceDirectory && workspace.projectId) {
         roots.push({ projectId: workspace.projectId, path: workspace.workspaceDirectory });
       }
     }
@@ -219,7 +219,7 @@ async function projectScope(
     if (projectId && projectId !== workspace.projectId) {
       throw new Error("Choose a manager and workspace in the selected project.");
     }
-    projectId = workspace.projectId;
+    projectId = workspace.projectId ?? undefined;
   }
   if (projectId) await projectRoot(projectId, context);
   return projectId;

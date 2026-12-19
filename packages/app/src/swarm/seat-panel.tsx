@@ -30,6 +30,7 @@ import { isNative } from "@/constants/platform";
 import { KeyboardTranslateView } from "@/keyboard/shift";
 import { AgentChatRouteProvider, type AgentChatRoute } from "@/panels/agent-chat-route";
 import { AgentPanelContent, type ConversationSurface } from "@/panels/agent-panel";
+import { workspaceRef } from "@/workspace/ref";
 import { useOptionalPaneContext, usePaneContext, usePaneFocus } from "@/panels/pane-context";
 import { definePanel, type PanelDescriptor } from "@/panels/panel-registry";
 import { RetainedChatContent } from "@/panels/retained-chat-content";
@@ -273,7 +274,7 @@ function SeatConversationContent({
             <AgentPanelContent
               key={shownAgentId}
               serverId={plugin.serverId}
-              workspaceId={workspaceId}
+              workspace={workspaceRef(plugin.serverId, workspaceId)}
               target={shownTarget}
               surface={surface}
               isPaneFocused={isPaneFocused}
@@ -837,7 +838,8 @@ function EmptySeat({
 }
 
 function SwarmSeatPanel() {
-  const { serverId, workspaceId, target, openFileInWorkspace } = usePaneContext();
+  const { workspace, target, openFileInWorkspace } = usePaneContext();
+  const { serverId, workspaceId } = workspace;
   const { isInteractive } = usePaneFocus();
   if (target.kind !== "swarm_seat") return null;
   return (
