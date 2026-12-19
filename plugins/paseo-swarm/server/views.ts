@@ -89,6 +89,7 @@ export function seatSummary(seat: SwarmState["agents"][number]): SeatSummary {
     role: view.role,
     reportsTo: view.reportsTo,
     workspaceId: view.workspaceId,
+    ...(view.host ? { host: view.host } : {}),
     retired: view.retired,
     pending: view.pending,
   };

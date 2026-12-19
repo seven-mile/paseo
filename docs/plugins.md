@@ -205,6 +205,20 @@ fails to start rather than share the project's checkout when Paseo cannot create
 shares its manager's workspace, and placing it places the manager first. A manager can pass the
 `workspaceId` of a workspace it made instead; it holds only the manager and its reports.
 
+A worker seat can run on a [connected host](connected-hosts.md): `swarm_seat_create` takes `host`, a
+`serverId` from `list_hosts`, and a `workspaceId` on that host that the manager made with
+`create_workspace` and the same `serverId`. Swarm never creates a workspace there, and code reaches
+the host only through git, so the manager pushes the branch the workspace checks out. The seat's
+record, Tasks and mailbox stay on this daemon; every call that names its agent goes through one
+routed API per host (`server/hosts.ts`). Only workers run remotely, because a remote agent gets no
+Swarm tools: the host's daemon does not keep the swarm, and it gives a seat-labelled agent it cannot
+find a worker's native tools. The standing prompt tells the agent so, and its manager reads each turn
+through the turn digest. The host forwards no turn hooks, so after each delivery Swarm waits on the
+agent through that host (`server/remote-turns.ts`) and runs the same turn-end steps a hook would,
+except artifact copies: the files are on the host. Delivered mail a restart left unconsumed is
+waited on again at the first request or hook. A host running upstream Paseo, which lacks the
+seat-label check, gives the agent every native tool.
+
 Built-ins run in process and remain active independently of `pluginsEnabled`. They are
 absent from the installed plugin list and source configuration; their client bundles
 appear in the plugin catalog. After editing one, use `paseo plugin reload <id>` to

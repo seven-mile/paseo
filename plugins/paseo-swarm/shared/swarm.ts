@@ -157,6 +157,7 @@ export const seatSummarySchema = seatSchema.pick({
   role: true,
   reportsTo: true,
   workspaceId: true,
+  host: true,
   retired: true,
   pending: true,
 });
@@ -350,6 +351,9 @@ export const createSeatRpc = defineRpc({
     // The seat that asks, when an agent asks; it becomes the manager unless reportsTo says otherwise.
     actorName: z.string().nullable().default(null),
     workspaceId: z.string().nullable().default(null),
+    // A connected host's serverId, for a worker whose agent runs on that host's daemon in
+    // workspaceId there. Absent from older hosts' clients.
+    host: z.string().min(1).optional(),
   }),
   output: seatSchema,
 });

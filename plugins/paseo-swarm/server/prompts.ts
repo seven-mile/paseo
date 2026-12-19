@@ -12,6 +12,8 @@ export interface PromptAgent {
   roleClass: RoleClass;
   role: string;
   reportsTo: string | null;
+  // The connected host whose daemon runs this agent, for a remote seat.
+  host?: string;
 }
 
 export interface InitialPromptInput {
@@ -150,6 +152,15 @@ function roleClassSystemSettings(roleClass: RoleClass): string {
   ].join("\n");
 }
 
+// A remote seat's agent runs on another daemon, whose Paseo tools do not reach this swarm's
+// record, so it gets no Swarm tools; the guidance above names them for seats that have them.
+function remoteSeatSettings(host: string): string[] {
+  return [
+    `You run on the connected host ${host}, apart from the daemon that keeps this swarm's record. You have no swarm_* tools there, whatever your role guidance says about them.`,
+    "Your Tasks and team messages reach you as messages. Your manager receives the final message of each turn as your report, so end every turn with a report that stands on its own: what you did, what you found, and anything that blocks you.",
+  ];
+}
+
 function identityAndAgreement({ pwa, agent }: StandingPromptInput): string[] {
   const qualifiedName = agent.qualifiedName ?? agent.name;
   return [
@@ -157,6 +168,7 @@ function identityAndAgreement({ pwa, agent }: StandingPromptInput): string[] {
     `You are ${qualifiedName}, the canonical agent name for this project. Your local name is ${agent.name}.`,
     `Project: ${pwa.project}. Role class: ${agent.roleClass}. Role: ${agent.role}.`,
     `Reports to: ${agent.reportsTo ?? "none"}. PWA revision: ${pwa.revision}.`,
+    ...(agent.host ? remoteSeatSettings(agent.host) : []),
     `Project statuses: ${pwa.statuses.length ? pwa.statuses.join(", ") : "none declared"}.`,
     "",
     "Project working agreement:",

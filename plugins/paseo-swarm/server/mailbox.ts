@@ -2,6 +2,8 @@ import type { PaseoAgentSendOptions } from "@getpaseo/client";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import type { MailboxMessage, MailboxStatus, SwarmState } from "../shared/models";
 import { agentQualifiedName, mailboxMessageStatus } from "../shared/models";
+import { seatPaseo } from "./hosts";
+import { watchRemoteTurn } from "./remote-turns";
 import { turnDigest } from "./prompts";
 import { planSeat } from "./seat-policy";
 import { occupantRunning, reconcileSeat, refreshStalePrompt } from "./seats";
@@ -118,7 +120,8 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
   runningAgents.add(paseoAgentId);
   try {
     // messageId makes the daemon deduplicate a retry of a send that already landed.
-    await context.paseo.agents.ref(paseoAgentId).send(delivery.prompt, {
+    const paseo = await seatPaseo(recipient, context);
+    await paseo.agents.ref(paseoAgentId).send(delivery.prompt, {
       messageId: delivery.messageId,
       activeTurnBehavior: "steer",
       ...(delivery.images?.length ? { images: readMailImages(delivery.images) } : {}),
@@ -126,6 +129,8 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
         ? { attachments: delivery.attachments as PaseoAgentSendOptions["attachments"] }
         : {}),
     });
+    // No turn hook reports a remote agent's turn, so Swarm waits on its host for the turn end.
+    if (recipient.host) void watchRemoteTurn(paseoAgentId, context);
     const deliveredAt = new Date().toISOString();
     return settle(delivery.messages, (message) => ({
       attempts: message.attempts + 1,
@@ -138,6 +143,7 @@ async function deliver(delivery: Delivery, context: MailboxContext): Promise<Mai
     if (detail === OUTCOME_UNKNOWN) {
       // Resending under a new id could deliver it twice; the earlier send most
       // likely reached the agent, so record it as delivered and say why.
+      if (recipient.host) void watchRemoteTurn(paseoAgentId, context);
       const deliveredAt = new Date().toISOString();
       return settle(delivery.messages, (message) => ({
         attempts: message.attempts + 1,

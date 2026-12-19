@@ -49,6 +49,7 @@ import {
   taskView,
   tasksView,
 } from "./views";
+import { assertRemoteSeat } from "./hosts";
 import { planRoster, readDesired } from "./roster";
 import {
   assertNoConflict,
@@ -653,7 +654,11 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
       if (!input.provider.includes("/")) {
         throw new Error(`A new seat needs provider/model, not ${input.provider}`);
       }
-      const projectId = await projectScope({ ...input, parent }, context);
+      // A remote seat's workspace is on its host, so the project comes from its manager.
+      const projectId = await projectScope(
+        { ...input, ...(input.host ? { workspaceId: null } : {}), parent },
+        context,
+      );
       assertSwarmProject(swarm, projectId);
       const qualifiedName = parent ? `${agentQualifiedName(parent)}.${input.name}` : input.name;
       ensureUniqueName(swarm.id, input.name, qualifiedName, parent);
@@ -669,7 +674,21 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
         },
         swarm.source.files,
       );
-      const workspaceId = await namedWorkspace(input, actor, parent, context);
+      let workspaceId: string | null;
+      if (input.host) {
+        await assertRemoteSeat(
+          {
+            host: input.host,
+            roleClass: input.roleClass,
+            workspaceId: input.workspaceId,
+            name: qualifiedName,
+          },
+          context,
+        );
+        workspaceId = input.workspaceId;
+      } else {
+        workspaceId = await namedWorkspace(input, actor, parent, context);
+      }
       const timestamp = now();
       const seat: AgentRecord = {
         id: id("agent"),
@@ -683,6 +702,7 @@ export function registerOperations(server: Pick<PluginServerContext, "handle">):
         reportsTo,
         workspaceId,
         projectId,
+        ...(input.host ? { host: input.host } : {}),
         agentConfig: seatConfig(input),
         generation: 0,
         retired: false,

@@ -654,3 +654,78 @@ test("a person's images and attachments reach the recipient, and a Cc seat gets 
   sweepMailImages(withoutCopy, Date.now() + MAIL_IMAGE_SWEEP_AGE_MS + 1000);
   assert.equal(readdirSync(imageDirectory).length, 0);
 });
+
+test("a remote worker's mail goes to its host, and its turn end on that host reaches its manager", async (t) => {
+  const { send, readMailbox } = setup(t);
+  const { sends, context } = fakePaseo();
+  const remoteSends: Send[] = [];
+  const opened: string[] = [];
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const remote = {
+    async dispose() {},
+    agents: {
+      ref(agentId: string) {
+        return {
+          async send(text: string, options: Pick<Send, "messageId">) {
+            remoteSends.push({ agentId, text, messageId: options.messageId });
+          },
+          async waitForFinish() {
+            await finished;
+            return {
+              status: "idle",
+              final: null,
+              error: null,
+              lastMessage: "All tests pass on riscv64",
+            };
+          },
+          timeline: {
+            async refetch() {
+              return {
+                entries: [
+                  { item: { type: "user_message", text: "Run the tests" } },
+                  { item: { type: "assistant_message", text: "All tests pass on riscv64" } },
+                ],
+              };
+            },
+          },
+        };
+      },
+    },
+  };
+  (context.paseo as unknown as { hosts: unknown }).hosts = {
+    async client(serverId: string) {
+      opened.push(serverId);
+      return remote;
+    },
+  };
+  await seed([manager, { ...worker, host: "srv_riscv" }]);
+
+  const result = await send(context, "Run the tests");
+  assert.equal(result.status, "delivered");
+  assert.deepEqual(
+    remoteSends.map((entry) => entry.agentId),
+    [worker.paseoAgentId],
+  );
+  assert.equal(
+    sends.some((entry) => entry.agentId === worker.paseoAgentId),
+    false,
+  );
+  assert.deepEqual(opened, ["srv_riscv"]);
+
+  finish();
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (sends.some((entry) => entry.agentId === manager.paseoAgentId)) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const digest = sends.find((entry) => entry.agentId === manager.paseoAgentId);
+  assert.ok(digest, "the manager receives the remote worker's turn");
+  assert.match(digest.text, /paseo-swarm-turn-digest/);
+  assert.match(digest.text, /All tests pass on riscv64/);
+  const mail = await readMailbox(context, { senderName: "manager" });
+  assert.equal(mail.messages[0].status, "consumed");
+  // One route serves every call to the host.
+  assert.deepEqual(opened, ["srv_riscv"]);
+});

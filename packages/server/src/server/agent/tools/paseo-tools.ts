@@ -36,6 +36,7 @@ import {
   taskReceipt,
   visibleTasks,
   type SeatAccess,
+  type SeatRoleClass,
   type SeatState,
   type SwarmActivity,
   type SwarmBoard,
@@ -770,6 +771,24 @@ function voiceToolsEnabled(
   return Boolean(options.voiceOnly || options.enableVoiceTools || callerContext?.enableVoiceTools);
 }
 
+// Only workers run on another host (plugins/paseo-swarm/server/hosts.ts), so only a supervisor's
+// swarm_seat_create offers host.
+function remoteSeatGuidance(childRoleClass: SeatRoleClass): string {
+  if (childRoleClass !== "worker") return "";
+  return " To run the worker on another machine, pass host, a serverId from list_hosts, with workspaceId set to a workspace on that host that you made with create_workspace and the same serverId. Its code reaches that host through git, so push the branch it checks out first. A remote worker has no swarm_* tools: it reports through the final message of each turn, which reaches you as a turn digest.";
+}
+
+function remoteSeatShape(childRoleClass: SeatRoleClass): z.ZodRawShape {
+  if (childRoleClass !== "worker") return {};
+  return {
+    host: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("serverId from list_hosts of the machine that runs this worker."),
+  };
+}
+
 async function createToolCatalog(
   options: PaseoToolHostDependencies,
   scope: "agent" | "top-level",
@@ -1480,13 +1499,14 @@ async function createToolCatalog(
         registerTool(
           "swarm_seat_create",
           {
-            description: `Create a ${childRoleClass} seat that reports to you, with a role from swarm_role_list. The seat has no agent until its first message, which starts one with the provider and settings given here. provider is provider/model. Swarm places the seat when its first agent starts: a supervisor gets a worktree of its own, and a worker shares its supervisor's workspace. Pass workspaceId only to place the seat in a workspace you made; every agent in it must be you or one of your reports.`,
+            description: `Create a ${childRoleClass} seat that reports to you, with a role from swarm_role_list. The seat has no agent until its first message, which starts one with the provider and settings given here. provider is provider/model. Swarm places the seat when its first agent starts: a supervisor gets a worktree of its own, and a worker shares its supervisor's workspace. Pass workspaceId only to place the seat in a workspace you made; every agent in it must be you or one of your reports.${remoteSeatGuidance(childRoleClass)}`,
             inputSchema: {
               name: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
               role: z.string().min(1),
               provider: z.string().min(1),
               settings: CreateAgentSettingsInputSchema.optional(),
               workspaceId: z.string().min(1).optional(),
+              ...remoteSeatShape(childRoleClass),
             },
           },
           async (input) => {
@@ -1503,6 +1523,7 @@ async function createToolCatalog(
                 roleClass: childRoleClass,
                 actorName: name,
                 workspaceId: input.workspaceId ?? null,
+                ...(input.host ? { host: input.host } : {}),
               }),
             );
           },

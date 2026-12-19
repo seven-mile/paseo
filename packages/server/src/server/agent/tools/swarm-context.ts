@@ -78,6 +78,7 @@ const SEAT_WORK_TOOLS = new Set([
   "send_terminal_keys",
 ]);
 const SEAT_MANAGER_TOOLS = new Set([
+  "list_hosts",
   "create_workspace",
   "archive_workspace",
   "rename_workspace",
@@ -88,8 +89,8 @@ const SEAT_MANAGER_TOOLS = new Set([
 ]);
 
 // The role class of the caller's seat, null for an agent that never sat in one, or unresolved
-// for a Swarm agent without an active seat: its seat retired or replaced it, or cannot be looked
-// up now.
+// for a Swarm agent without an active seat: its seat retired or replaced it, it sits in a seat
+// another daemon keeps, or its seat cannot be looked up now.
 export type SeatAccess = SeatRoleClass | "unresolved" | null;
 
 // An unresolved agent gets a worker's native tools and none of Swarm's, rather than the whole
@@ -103,7 +104,11 @@ export async function resolveSeatAccess(input: {
   try {
     const seat = await input.seatOfCaller();
     if (seat) return seat.roleClass;
-    return (await input.formerSeatOfCaller()) ? "unresolved" : null;
+    if (await input.formerSeatOfCaller()) return "unresolved";
+    // Swarm labels every agent it starts for a seat. A labelled agent this daemon's Swarm does not
+    // record runs for a swarm kept elsewhere: a remote seat's agent on its host.
+    const labels = await input.callerLabels();
+    return labels?.[SWARM_SEAT_LABEL] ? "unresolved" : null;
   } catch (error) {
     const labels = await input.callerLabels().catch(() => undefined);
     const access = labels?.[SWARM_SEAT_LABEL] ? "unresolved" : null;

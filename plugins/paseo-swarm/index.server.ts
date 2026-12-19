@@ -4,6 +4,8 @@ import { syncAuthoredArtifacts } from "./server/artifacts";
 import { flushMailbox, markConsumed, noteTurnEnded, noteTurnStarted } from "./server/mailbox";
 import { migrateStore } from "./server/migration";
 import { notifyManager, registerOperations } from "./server/operations";
+import { releaseHosts } from "./server/hosts";
+import { onRemoteTurnEnded, resumeRemoteWatches } from "./server/remote-turns";
 import { declareSeatLabels } from "./server/seats";
 import { recoverIntents } from "./server/spec";
 import { summarizeTurn } from "./server/turns";
@@ -21,10 +23,13 @@ export default function contribute(server: PluginServerContext) {
   // the next; nothing waits for it.
   let declared: Promise<unknown> | null = null;
   const declare = (context: PluginHandlerContext) => {
-    declared ??= declareSeatLabels(context).catch((error) => {
-      declared = null;
-      console.warn("[paseo-swarm] Could not declare seat labels", error);
-    });
+    declared ??= declareSeatLabels(context).then(
+      () => resumeRemoteWatches(context),
+      (error) => {
+        declared = null;
+        console.warn("[paseo-swarm] Could not declare seat labels", error);
+      },
+    );
   };
   registerOperations({
     handle(contract, handler) {
@@ -41,19 +46,35 @@ export default function contribute(server: PluginServerContext) {
     await ready;
     noteTurnStarted(event.agent.id);
   });
-  server.on("agent.turn_ended", async (event, context) => {
-    await ready;
-    declare(context);
+  const turnEnded = async (
+    agent: { id: string },
+    event: Parameters<typeof summarizeTurn>[0],
+    context: PluginHandlerContext,
+    remote: boolean,
+  ) => {
     // Cleared first, so the flush below can deliver turn rows held for this agent.
-    noteTurnEnded(event.agent.id);
-    if (event.outcome.kind === "completed") await markConsumed(event.agent.id);
-    await notifyManager(event.agent, summarizeTurn(event), context);
+    noteTurnEnded(agent.id);
+    if (event.outcome.kind === "completed") await markConsumed(agent.id);
+    await notifyManager(agent, summarizeTurn(event), context);
     // The author's artifacts are copied again when the turn changed them, so the copy readers
-    // open is current as of its last turn. A copy that fails stays as it was.
-    await syncAuthoredArtifacts(event.agent.id, context);
+    // open is current as of its last turn. A copy that fails stays as it was. A remote seat's
+    // files are on its host, which Swarm does not copy from.
+    if (!remote) await syncAuthoredArtifacts(agent.id, context);
     // Any turn end is a chance to retry mail that earlier sends could not deliver,
     // including mail left queued when the daemon last stopped.
     await flushMailbox(context);
+  };
+  server.on("agent.turn_ended", async (event, context) => {
+    await ready;
+    declare(context);
+    await turnEnded(event.agent, event, context, false);
   });
-  return async () => {};
+  onRemoteTurnEnded(async (agent, event, context) => {
+    await ready;
+    await turnEnded(agent, event, context, true);
+  });
+  return async () => {
+    onRemoteTurnEnded(null);
+    await releaseHosts();
+  };
 }

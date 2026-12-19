@@ -1408,6 +1408,9 @@ describe("Swarm MCP coordination", () => {
       }
       expect(lookupTool(supervisor.server, "create_workspace")).toBeDefined();
       expect(lookupTool(worker.server, "create_workspace")).toBeUndefined();
+      // A supervisor finds hosts to run a worker on; a worker places nothing.
+      expect(lookupTool(supervisor.server, "list_hosts")).toBeDefined();
+      expect(lookupTool(worker.server, "list_hosts")).toBeUndefined();
       expect(lookupTool(outsider.server, "swarm_seat_read")).toBeUndefined();
     } finally {
       await supervisor.server.close();
@@ -1432,6 +1435,20 @@ describe("Swarm MCP coordination", () => {
     } finally {
       await seatAgent.server.close();
       await nativeAgent.server.close();
+    }
+  });
+
+  it("keeps native agent tools from a seat's agent whose swarm another daemon keeps", async () => {
+    const remote = await swarmServer("remote-seat-agent", [], undefined, {
+      "remote-seat-agent": { labels: { "paseo-swarm.seat": "swarm-1/lead.riscv" } },
+    });
+    try {
+      expect(lookupTool(remote.server, "create_agent")).toBeUndefined();
+      expect(lookupTool(remote.server, "create_workspace")).toBeUndefined();
+      expect(lookupTool(remote.server, "create_terminal")).toBeDefined();
+      expect(lookupTool(remote.server, "swarm_seat_read")).toBeUndefined();
+    } finally {
+      await remote.server.close();
     }
   });
 
