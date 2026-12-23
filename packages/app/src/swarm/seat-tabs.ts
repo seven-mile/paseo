@@ -6,10 +6,10 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { WorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibility";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
-import { useSessionStore } from "@/stores/session-store";
+import { useSessionStore, type Agent } from "@/stores/session-store";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 import { seatIdOfAgent } from "./seat-labels";
-import { seatSeenKey, useSeatViewed } from "./seat-seen-store";
+import { seatAgentKey, seatSeenKey, useSeatViewed } from "./seat-seen-store";
 import { readSwarmSeat, useLiveSeatIds } from "./roster";
 
 // Swarm fork: how a workspace's seat tabs follow their seats. The seat is the conversation the
@@ -88,32 +88,51 @@ function useSeatTabsForAwaitedAgents(input: {
 }): void {
   const { serverId, workspaceId, workspaceKey } = input;
   const awaiting = useSeatViewed((state) => state.awaiting);
-  const agents = useSessionStore((state) => state.sessions[serverId]?.agents);
+  // A narrow projection: the workspace screen must not re-render on every agent update.
+  const awaitedSeats = useSessionStore((state) =>
+    describeAwaitedAgents(state.sessions[serverId]?.agents, serverId, awaiting),
+  );
   const agentTabIds = useWorkspaceLayoutStore((state) => {
     const layout = state.layoutByWorkspace[workspaceKey];
     return layout ? openAgentIds(layout.root).join(" ") : "";
   });
   useEffect(() => {
-    const prefix = `${serverId}:`;
+    if (!awaitedSeats) return;
     const openAgents = new Set(agentTabIds.split(" "));
-    for (const key of Object.keys(awaiting)) {
-      if (!key.startsWith(prefix)) continue;
-      const agentId = key.slice(prefix.length);
-      const agent = agents?.get(agentId);
-      if (!agent) continue;
-      const seatId = seatIdOfAgent(agent);
+    for (const entry of awaitedSeats.split("\n")) {
+      const [agentId = "", seatId = "", agentWorkspaceId = ""] = entry.split("\t");
+      const key = seatAgentKey(serverId, agentId);
       if (!seatId) {
         useSeatViewed.getState().settle(key);
         continue;
       }
       // Another workspace's screen moves the agent's tab there.
       const sameWorkspace =
-        normalizeWorkspaceOpaqueId(agent.workspaceId) === normalizeWorkspaceOpaqueId(workspaceId);
+        normalizeWorkspaceOpaqueId(agentWorkspaceId) === normalizeWorkspaceOpaqueId(workspaceId);
       if (!sameWorkspace || !openAgents.has(agentId)) continue;
       useSeatViewed.getState().settle(key);
       redirectAgentTabToSeat({ serverId, workspaceKey, agentId, seatId });
     }
-  }, [agentTabIds, agents, awaiting, serverId, workspaceId, workspaceKey]);
+  }, [agentTabIds, awaitedSeats, serverId, workspaceId, workspaceKey]);
+}
+
+// The awaited agents this client now knows, one per line as agent, seat and workspace; empty
+// while there are none, so the selector's result stays equal.
+function describeAwaitedAgents(
+  agents: ReadonlyMap<string, Agent> | undefined,
+  serverId: string,
+  awaiting: Record<string, true>,
+): string {
+  const prefix = `${serverId}:`;
+  const lines: string[] = [];
+  for (const key of Object.keys(awaiting)) {
+    if (!key.startsWith(prefix)) continue;
+    const agentId = key.slice(prefix.length);
+    const agent = agents?.get(agentId);
+    if (agent)
+      lines.push([agentId, seatIdOfAgent(agent) ?? "", agent.workspaceId ?? ""].join("\t"));
+  }
+  return lines.join("\n");
 }
 
 function redirectAgentTabToSeat(input: {
