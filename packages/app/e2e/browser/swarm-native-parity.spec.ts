@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { buildHostSeatRoute } from "@/utils/host-routes";
+import { buildHostAgentDetailRoute, buildHostSeatRoute } from "@/utils/host-routes";
 import { expect, test } from "../support/fixtures";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
@@ -212,11 +212,12 @@ test.describe("Swarm seat native parity", () => {
         await expect(seatTab(page, helper.id)).toHaveCount(0);
       });
 
+      let firstBuilder: string | null = null;
       await test.step("an unsent draft stays through a handover", async () => {
         await seatTab(page, builder.id).first().click();
         await expect(composer(builder.id)).toBeVisible({ timeout: 30_000 });
         await composer(builder.id).fill("Half-written thought");
-        const firstBuilder = await occupant(builder.id)();
+        firstBuilder = await occupant(builder.id)();
         await replace(ref(builder));
         await expect.poll(occupant(builder.id), { timeout: 60_000 }).not.toBe(firstBuilder);
         await expect(page.getByTestId("swarm-seat-handover").filter({ visible: true })).toBeVisible(
@@ -226,6 +227,20 @@ test.describe("Swarm seat native parity", () => {
         );
         await expect(composer(builder.id)).toHaveText("Half-written thought");
         await capture(page, "seat-draft-after-handover");
+      });
+
+      await test.step("a link to an occupant opens the seat on that occupant", async () => {
+        const current = await occupant(builder.id)();
+        const earlier = firstBuilder ?? "";
+        await page.goto(buildHostAgentDetailRoute(getServerId(), earlier));
+        await expect(page.getByTestId("swarm-seat-past").filter({ visible: true })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(seatTab(page, builder.id)).toHaveCount(1);
+        // Following the current occupant while reading an earlier one returns to the live seat.
+        await page.goto(buildHostAgentDetailRoute(getServerId(), current ?? ""));
+        await expect(composer(builder.id)).toHaveText("Half-written thought", { timeout: 30_000 });
+        await expect(page.getByTestId("swarm-seat-past")).toHaveCount(0);
       });
 
       await test.step("retirement clears a background seat tab and keeps the one on screen", async () => {

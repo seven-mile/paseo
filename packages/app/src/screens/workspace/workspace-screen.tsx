@@ -1317,6 +1317,7 @@ function WorkspaceScreenContent({
   // Swarm fork: a retired seat stops opening its tab, and its background tabs close.
   const workspaceAgentVisibility = useSeatTabs({
     serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
     workspaceKey,
     visibility: nativeAgentVisibility,
   });

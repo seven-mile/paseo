@@ -1,11 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { z } from "zod";
 import { useFetchQuery } from "@/data/query";
 import { useInstalledPlugin } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { deliveredArtifactSchema } from "./artifact-model";
-import { shownSeatOccupant } from "./seat-model";
+import { seatConversationAgentId, shownSeatOccupant, type ShownSeatOccupant } from "./seat-model";
 import { seatSeenKey, useSeatViewed } from "./seat-seen-store";
 import { SWARM_POLL_MS, parseSwarmRead, selectSwarmValue, swarmConditionalQuery } from "./sync";
 
@@ -216,13 +216,27 @@ export function useSeatTabAgent(
   const seatId = tab?.target.kind === "swarm_seat" ? tab.target.seatId : "";
   const plugin = useInstalledPlugin(serverId ?? "", "paseo-swarm");
   const { seat } = useSwarmSeat(seatId ? plugin : null, seatId);
-  const viewedAgentId = useSeatViewed(
-    (state) => state.viewed[seatSeenKey(serverId ?? "", seatId)] ?? null,
-  );
-  const shown = seat ? shownSeatOccupant(seat, viewedAgentId) : null;
+  const shown = useShownSeatOccupant(serverId ?? "", seat);
   const agentId = shown?.agentId ?? null;
   const live = shown?.live ?? false;
   return useMemo(() => (agentId ? { agentId, live } : null), [agentId, live]);
+}
+
+// The occupant a seat's view shows, by the person's choice or the link they followed. A choice
+// of the current occupant clears, so the view keeps following the seat through a handover.
+export function useShownSeatOccupant(
+  serverId: string,
+  seat: SwarmSeat | null,
+): ShownSeatOccupant | null {
+  const seatKey = seatSeenKey(serverId, seat?.id ?? "");
+  const viewedAgentId = useSeatViewed((state) => state.viewed[seatKey] ?? null);
+  const currentAgentId = seat ? seatConversationAgentId(seat) : null;
+  useEffect(() => {
+    if (viewedAgentId && viewedAgentId === currentAgentId) {
+      useSeatViewed.getState().setViewed(seatKey, null);
+    }
+  }, [currentAgentId, seatKey, viewedAgentId]);
+  return seat ? shownSeatOccupant(seat, viewedAgentId) : null;
 }
 
 // Whether a seat tab's agent takes a reload: "history" for an occupant no send reaches.

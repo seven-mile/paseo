@@ -39,15 +39,37 @@ export function seatSeenKey(serverId: string, seatId: string): string {
   return `${serverId}:${seatId}`;
 }
 
-// The earlier occupant each seat's view shows instead of the current one, keyed like the seen
-// state. In memory only: a reload opens every seat on its current occupant.
+// The occupant each seat's view shows instead of the current one, keyed like the seen state. A
+// link or notification to an agent selects it here; once the seat shows that agent is current,
+// the entry clears, so a later handover does not leave the view on a past occupant. In memory
+// only: a reload opens every seat on its current occupant.
 interface SeatViewedStore {
   viewed: Record<string, string>;
   setViewed: (seatKey: string, agentId: string | null) => void;
+  // Agents opened by link or notification before this client knew them, keyed by host and agent.
+  // Once the agent turns out to hold a seat, its tab gives way to the seat's.
+  awaiting: Record<string, true>;
+  awaitSeat: (serverId: string, agentId: string) => void;
+  settle: (agentKey: string) => void;
+}
+
+export function seatAgentKey(serverId: string, agentId: string): string {
+  return `${serverId}:${agentId}`;
 }
 
 export const useSeatViewed = create<SeatViewedStore>()((set) => ({
   viewed: {},
+  awaiting: {},
+  awaitSeat: (serverId, agentId) =>
+    set((state) => ({
+      awaiting: { ...state.awaiting, [seatAgentKey(serverId, agentId)]: true },
+    })),
+  settle: (agentKey) =>
+    set((state) => {
+      if (!state.awaiting[agentKey]) return state;
+      const { [agentKey]: _settled, ...awaiting } = state.awaiting;
+      return { awaiting };
+    }),
   setViewed: (seatKey, agentId) =>
     set((state) => {
       if ((state.viewed[seatKey] ?? null) === agentId) return state;

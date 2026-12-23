@@ -44,7 +44,13 @@ import { navigateToAgent } from "@/utils/navigate-to-agent";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { SwarmCcLine } from "./cc-line";
 import { openSwarmTasks } from "./navigation";
-import { useSwarmRoster, useSwarmSeat, type SeatDelivery, type SwarmSeat } from "./roster";
+import {
+  useShownSeatOccupant,
+  useSwarmRoster,
+  useSwarmSeat,
+  type SeatDelivery,
+  type SwarmSeat,
+} from "./roster";
 import { useSeatAgentTimeline } from "./seat-agent-timeline";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { DeliveredArtifacts } from "./artifact-views";
@@ -63,7 +69,6 @@ import {
   seatConversationAgentId,
   seatDraftKey,
   seatOccupants,
-  shownSeatOccupant,
   type SeatHandover,
   type SeatMail,
   type SeatOccupant,
@@ -169,15 +174,14 @@ function SeatConversationContent({
   const occupants = useMemo(() => seatOccupants(seat), [seat]);
   const seatKey = seatSeenKey(plugin.serverId, seat.id);
   // The tab's agent actions follow the occupant shown, so the choice lives outside this view.
-  const viewedAgentId = useSeatViewed((state) => state.viewed[seatKey] ?? null);
   const setViewed = useSeatViewed((state) => state.setViewed);
   const setViewedAgentId = useCallback(
     (agentId: string | null) => setViewed(seatKey, agentId),
     [seatKey, setViewed],
   );
-  const shown = shownSeatOccupant(seat, viewedAgentId);
-  const viewedPast = shown.past;
-  const shownAgentId = shown.agentId;
+  const shown = useShownSeatOccupant(plugin.serverId, seat);
+  const viewedPast = shown?.past ?? null;
+  const shownAgentId = shown?.agentId ?? null;
   const shownOccupant = occupants.find((occupant) => occupant.paseoAgentId === shownAgentId);
   const shownTarget = useMemo(
     () => (shownAgentId ? { kind: "agent" as const, agentId: shownAgentId } : null),
@@ -897,11 +901,8 @@ function useSeatPanelDescriptor(
   const { t } = useTranslation();
   const plugin = useInstalledPlugin(context.serverId, "paseo-swarm");
   const { seat } = useSwarmSeat(plugin, target.seatId);
-  const viewedAgentId = useSeatViewed(
-    (store) => store.viewed[seatSeenKey(context.serverId, target.seatId)] ?? null,
-  );
   // The agent actions name the occupant on screen; a reload only makes sense for a live one.
-  const shown = seat ? shownSeatOccupant(seat, viewedAgentId) : null;
+  const shown = useShownSeatOccupant(context.serverId, seat);
   const agentId = shown?.agentId ?? null;
   // The tab's status is the seat's: its current occupant's, whichever one is on screen.
   const currentAgentId = seat ? seatConversationAgentId(seat) : null;

@@ -4,7 +4,12 @@ import type { InstalledPlugin } from "@/plugins/types";
 import { collectAllPanes, collectAllTabs, type SplitNode } from "@/stores/workspace-layout-actions";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { WorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibility";
+import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
+import { useSessionStore } from "@/stores/session-store";
+import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
+import { seatIdOfAgent } from "./seat-labels";
+import { seatSeenKey, useSeatViewed } from "./seat-seen-store";
 import { readSwarmSeat, useLiveSeatIds } from "./roster";
 
 // Swarm fork: how a workspace's seat tabs follow their seats. The seat is the conversation the
@@ -59,15 +64,87 @@ function openSeatIds(root: SplitNode): string[] {
 }
 
 // Seats whose retirement this client already acted on. Each retirement clears background tabs
-// once, so a retired seat opened again later for reading is left where the person put it.
+// once, so a retired seat opened again later for reading is left where the person put it through
+// later roster polls. A restored seat is forgotten, so its next retirement clears again.
 const handledRetirements = new Set<string>();
+
+export function forgetRestoredSeats(
+  handled: Set<string>,
+  workspaceKey: string,
+  liveSeatIds: ReadonlySet<string>,
+): void {
+  const prefix = `${workspaceKey}:`;
+  for (const key of handled) {
+    if (key.startsWith(prefix) && liveSeatIds.has(key.slice(prefix.length))) handled.delete(key);
+  }
+}
+
+// An agent opened by link or notification before this client knew it opens as itself. Once its
+// seat label arrives, its tab gives way to the seat's, showing that agent.
+function useSeatTabsForAwaitedAgents(input: {
+  serverId: string;
+  workspaceId: string | null;
+  workspaceKey: string;
+}): void {
+  const { serverId, workspaceId, workspaceKey } = input;
+  const awaiting = useSeatViewed((state) => state.awaiting);
+  const agents = useSessionStore((state) => state.sessions[serverId]?.agents);
+  const agentTabIds = useWorkspaceLayoutStore((state) => {
+    const layout = state.layoutByWorkspace[workspaceKey];
+    return layout ? openAgentIds(layout.root).join(" ") : "";
+  });
+  useEffect(() => {
+    const prefix = `${serverId}:`;
+    const openAgents = new Set(agentTabIds.split(" "));
+    for (const key of Object.keys(awaiting)) {
+      if (!key.startsWith(prefix)) continue;
+      const agentId = key.slice(prefix.length);
+      const agent = agents?.get(agentId);
+      if (!agent) continue;
+      const seatId = seatIdOfAgent(agent);
+      if (!seatId) {
+        useSeatViewed.getState().settle(key);
+        continue;
+      }
+      // Another workspace's screen moves the agent's tab there.
+      const sameWorkspace =
+        normalizeWorkspaceOpaqueId(agent.workspaceId) === normalizeWorkspaceOpaqueId(workspaceId);
+      if (!sameWorkspace || !openAgents.has(agentId)) continue;
+      useSeatViewed.getState().settle(key);
+      redirectAgentTabToSeat({ serverId, workspaceKey, agentId, seatId });
+    }
+  }, [agentTabIds, agents, awaiting, serverId, workspaceId, workspaceKey]);
+}
+
+function redirectAgentTabToSeat(input: {
+  serverId: string;
+  workspaceKey: string;
+  agentId: string;
+  seatId: string;
+}): void {
+  const { serverId, workspaceKey, agentId, seatId } = input;
+  useSeatViewed.getState().setViewed(seatSeenKey(serverId, seatId), agentId);
+  const store = useWorkspaceLayoutStore.getState();
+  store.openTab({ workspaceKey, target: { kind: "swarm_seat", seatId }, intent: "reveal" });
+  store.closeTabs(workspaceKey, [
+    { tabId: buildDeterministicWorkspaceTabId({ kind: "agent", agentId }) },
+  ]);
+}
+
+function openAgentIds(root: SplitNode): string[] {
+  return collectAllTabs(root).flatMap((tab) =>
+    tab.target.kind === "agent" ? [tab.target.agentId] : [],
+  );
+}
 
 export function useSeatTabs(input: {
   serverId: string;
+  workspaceId: string | null;
   workspaceKey: string;
   visibility: WorkspaceAgentVisibility;
 }): WorkspaceAgentVisibility {
   const { serverId, workspaceKey, visibility } = input;
+  useSeatTabsForAwaitedAgents(input);
   const plugin = useInstalledPlugin(serverId, "paseo-swarm");
   const liveSeatIds = useLiveSeatIds(serverId);
   // Rerun when a seat tab opens or the layout loads, not only when the roster changes.
@@ -77,6 +154,7 @@ export function useSeatTabs(input: {
   });
   useEffect(() => {
     if (!plugin || !liveSeatIds || !workspaceKey) return;
+    forgetRestoredSeats(handledRetirements, workspaceKey, liveSeatIds);
     const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     if (!layout) return;
     const candidates = openSeatIds(layout.root).filter(

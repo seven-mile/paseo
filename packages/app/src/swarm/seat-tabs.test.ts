@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibility";
-import { retiredSeatTabsToClear, withoutRetiredSeats } from "./seat-tabs";
+import { forgetRestoredSeats, retiredSeatTabsToClear, withoutRetiredSeats } from "./seat-tabs";
 
 const visibility: WorkspaceAgentVisibility = {
   activeAgentIds: new Set(["dev-1", "lead-1", "plain"]),
@@ -37,5 +37,13 @@ describe("seat tabs", () => {
         retiredSeatIds: new Set(["seat-dev", "seat-qa"]),
       }),
     ).toEqual(["swarm_seat_seat-dev"]);
+  });
+});
+
+describe("retirement memory", () => {
+  it("forgets a restored seat, so its next retirement clears its tabs again", () => {
+    const handled = new Set(["ws-1:seat-dev", "ws-1:seat-qa", "ws-2:seat-dev"]);
+    forgetRestoredSeats(handled, "ws-1", new Set(["seat-dev"]));
+    expect([...handled]).toEqual(["ws-1:seat-qa", "ws-2:seat-dev"]);
   });
 });
