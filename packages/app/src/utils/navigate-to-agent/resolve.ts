@@ -11,10 +11,17 @@ export interface NavigateToAgentInput {
   pin?: boolean;
   /** Opens the agent with its composer, where a compact layout would show a sheet without one. */
   asTab?: boolean;
+  /**
+   * Swarm fork: opens a seat's agent in its own tab instead of the seat. Only for a deliberate
+   * look at the agent itself; every other way to an agent goes to the seat it holds or held.
+   */
+  asAgent?: boolean;
 }
 
 export interface AgentNavTarget {
   agentWorkspaceId: string | null | undefined;
+  // Swarm fork: the seat the agent holds or held, whose conversation it is part of.
+  seatId?: string | null;
 }
 
 export interface NavigateToAgentDeps {
@@ -27,10 +34,8 @@ export function resolveNavigateToAgent(
   input: NavigateToAgentInput,
   deps: NavigateToAgentDeps,
 ): string {
-  const agentWorkspaceId =
-    deps.readAgentNavTarget({ serverId: input.serverId, agentId: input.agentId })
-      .agentWorkspaceId ?? input.workspaceId;
-  const workspaceId = normalizeWorkspaceOpaqueId(agentWorkspaceId);
+  const navTarget = deps.readAgentNavTarget({ serverId: input.serverId, agentId: input.agentId });
+  const workspaceId = normalizeWorkspaceOpaqueId(navTarget.agentWorkspaceId ?? input.workspaceId);
 
   if (!workspaceId) {
     const route = buildHostAgentDetailRoute(input.serverId, input.agentId);
@@ -41,7 +46,10 @@ export function resolveNavigateToAgent(
   return deps.navigateToWorkspace({
     serverId: input.serverId,
     workspaceId,
-    target: { kind: "agent", agentId: input.agentId },
+    target:
+      navTarget.seatId && !input.asAgent
+        ? { kind: "swarm_seat", seatId: navTarget.seatId }
+        : { kind: "agent", agentId: input.agentId },
     pin: input.pin,
     asTab: input.asTab,
   });

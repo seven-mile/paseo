@@ -122,6 +122,8 @@ export const fr: TranslationResources = {
       viewingPast:
         "L'occupant {{number}} a quitté le poste {{time}}. Les messages au poste vont à son occupant actuel.",
       backToCurrent: "Revenir à l'occupant actuel",
+      retiredSeat:
+        "Ce poste est retiré : les messages ne lui parviennent plus. Vous lisez son historique.",
       startsSeat: "Votre message démarre {{name}}.",
       startsHint:
         "Swarm le remet par la boîte aux lettres du poste, et le nouvel agent commence avec lui.",

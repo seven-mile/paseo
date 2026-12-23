@@ -38,3 +38,20 @@ export const useSeatSeen = create<SeatSeenStore>()(
 export function seatSeenKey(serverId: string, seatId: string): string {
   return `${serverId}:${seatId}`;
 }
+
+// The earlier occupant each seat's view shows instead of the current one, keyed like the seen
+// state. In memory only: a reload opens every seat on its current occupant.
+interface SeatViewedStore {
+  viewed: Record<string, string>;
+  setViewed: (seatKey: string, agentId: string | null) => void;
+}
+
+export const useSeatViewed = create<SeatViewedStore>()((set) => ({
+  viewed: {},
+  setViewed: (seatKey, agentId) =>
+    set((state) => {
+      if ((state.viewed[seatKey] ?? null) === agentId) return state;
+      const { [seatKey]: _previous, ...viewed } = state.viewed;
+      return { viewed: agentId ? { ...viewed, [seatKey]: agentId } : viewed };
+    }),
+}));

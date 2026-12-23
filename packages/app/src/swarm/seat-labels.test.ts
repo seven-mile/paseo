@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Agent } from "@/stores/session-store";
 import { deriveWorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibility";
-import { agentsShownOnlyBySeatTab, seatIdOfAgent } from "./seat-labels";
+import { seatIdOfAgent } from "./seat-labels";
 
 function agent(id: string, labels: Record<string, string> = {}): Agent {
   return {
@@ -29,20 +29,5 @@ describe("seat labels", () => {
       ["dev-1", { kind: "swarm_seat", seatId: "seat-dev" }],
     ]);
     expect(seatIdOfAgent(agent("blank", { "paseo-swarm.seat-id": " " }))).toBeNull();
-  });
-
-  it("hides only the seat's agents that have no tab of their own", () => {
-    expect(
-      agentsShownOnlyBySeatTab({
-        agents: [
-          agent("dev-1", { "paseo-swarm.seat-id": "seat-dev" }),
-          agent("dev-2", { "paseo-swarm.seat-id": "seat-dev" }),
-          agent("lead-1", { "paseo-swarm.seat-id": "seat-lead" }),
-          agent("plain"),
-        ],
-        seatId: "seat-dev",
-        openAgentIds: new Set(["dev-2"]),
-      }),
-    ).toEqual(["dev-1"]);
   });
 });

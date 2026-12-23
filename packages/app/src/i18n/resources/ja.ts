@@ -121,6 +121,7 @@ export const ja: TranslationResources = {
       viewingPast:
         "担当者 {{number}} は{{time}}にシートを離れました。シートへのメッセージは現在の担当者に届きます。",
       backToCurrent: "現在の担当者に戻る",
+      retiredSeat: "このシートは引退済みのため、メッセージは届きません。履歴を表示しています。",
       startsSeat: "メッセージを送ると {{name}} が起動します。",
       startsHint:
         "Swarm がシートのメールボックス経由で届け、新しいエージェントはそこから始めます。",

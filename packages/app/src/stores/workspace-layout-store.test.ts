@@ -591,9 +591,9 @@ describe("workspace-layout-store version 2 migration", () => {
       const persisted = JSON.parse((await AsyncStorage.getItem("workspace-layout-state")) ?? "{}");
       expect(persisted.version).toBe(2);
       expect(Object.keys(persisted.state).sort()).toEqual([
+        "closedTabIdsByWorkspace",
         "explorerPaneIdByWorkspace",
         "explorerSidebarWidthByWorkspace",
-        "hiddenAgentIdsByWorkspace",
         "layoutByWorkspace",
         "pinnedAgentIdsByWorkspace",
         "pullRequestTabAutoOpenedByWorkspace",
@@ -640,27 +640,6 @@ describe("workspace-layout-store version 2 migration", () => {
     expect(findPaneContainingTab(reloadedLayout.root, addedTabId as string)?.id).toBe(
       reloadedExplorer?.id,
     );
-  });
-
-  // Swarm fork: closing a seat tab hides its agents; a reload must not reopen it.
-  it("restores hidden agents after a reload", async () => {
-    await persistVersionOneLayout("v0.6");
-    const first = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
-    await first.persist.rehydrate();
-    first.getState().hideAgent(workspaceKey, "seat-agent");
-
-    await vi.waitFor(async () => {
-      const persisted = JSON.parse((await AsyncStorage.getItem("workspace-layout-state")) ?? "{}");
-      expect(persisted.state.hiddenAgentIdsByWorkspace).toEqual({
-        [workspaceKey]: ["seat-agent"],
-      });
-    });
-    const reloaded = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
-    await reloaded.persist.rehydrate();
-
-    expect(Array.from(reloaded.getState().hiddenAgentIdsByWorkspace[workspaceKey] ?? [])).toEqual([
-      "seat-agent",
-    ]);
   });
 });
 
@@ -3575,12 +3554,12 @@ describe("workspace-layout-store actions", () => {
     expect(persisted).toEqual({
       layoutByWorkspace: { [workspaceKey]: layout },
       pinnedAgentIdsByWorkspace: {},
-      hiddenAgentIdsByWorkspace: {},
       splitSizesByWorkspace: currentState.splitSizesByWorkspace,
       explorerSidebarWidthByWorkspace: currentState.explorerSidebarWidthByWorkspace,
       explorerPaneIdByWorkspace: {},
       pullRequestTabAutoOpenedByWorkspace: currentState.pullRequestTabAutoOpenedByWorkspace,
       sidePaneIdByWorkspace: currentState.sidePaneIdByWorkspace,
+      closedTabIdsByWorkspace: {},
     });
     expect(layout && collectAllTabs(layout.root).map((tab) => tab.target)).toEqual([
       {
@@ -3846,7 +3825,7 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
-  it("keeps hidden agent intents per workspace and persists them", () => {
+  it("keeps hidden agent intents in memory per workspace without persisting them", () => {
     const workspaceKey = createWorkspaceKey();
     const otherWorkspaceKey = buildWorkspaceTabPersistenceKey({
       serverId: SERVER_ID,
@@ -3880,43 +3859,12 @@ describe("workspace-layout-store actions", () => {
       pullRequestTabAutoOpenedByWorkspace: {},
       layoutByWorkspace: {},
       pinnedAgentIdsByWorkspace: {},
-      // Swarm fork: a closed seat tab hides its agents, and stays closed after a reload.
-      hiddenAgentIdsByWorkspace: { [otherWorkspaceKey as string]: ["agent-2"] },
       splitSizesByWorkspace: {},
       explorerSidebarWidthByWorkspace: {},
       explorerPaneIdByWorkspace: {},
       sidePaneIdByWorkspace: {},
+      closedTabIdsByWorkspace: {},
     });
-  });
-
-  it("drops hidden agents that are no longer active once agents are hydrated", () => {
-    const workspaceKey = createWorkspaceKey();
-    const store = workspaceLayoutStore.getState();
-    store.hideAgent(workspaceKey, "agent-live");
-    store.hideAgent(workspaceKey, "agent-archived");
-
-    store.reconcileTabs(workspaceKey, {
-      agentsHydrated: false,
-      terminalsHydrated: true,
-      activeAgentIds: [],
-      autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
-    });
-    expect(
-      Array.from(workspaceLayoutStore.getState().hiddenAgentIdsByWorkspace[workspaceKey] ?? []),
-    ).toEqual(["agent-live", "agent-archived"]);
-
-    store.reconcileTabs(workspaceKey, {
-      agentsHydrated: true,
-      terminalsHydrated: true,
-      activeAgentIds: ["agent-live"],
-      autoOpenAgentIds: ["agent-live"],
-      standaloneTerminalIds: [],
-    });
-    const state = workspaceLayoutStore.getState();
-    expect(Array.from(state.hiddenAgentIdsByWorkspace[workspaceKey] ?? [])).toEqual(["agent-live"]);
-    const layout = state.layoutByWorkspace[workspaceKey];
-    expect(collectAllTabs(layout.root).some((tab) => tab.target.kind === "agent")).toBe(false);
   });
 
   it("convertDraftToAgent removes the draft and focuses the existing canonical agent tab", () => {
@@ -6370,5 +6318,48 @@ describe("tab departure focus policy", () => {
     ).toEqual([stayTab]);
     expect(store.getState().pinnedAgentIdsByWorkspace[workspaceKey]).toBeUndefined();
     expect(store.getState().hiddenAgentIdsByWorkspace[workspaceKey]).toBeUndefined();
+  });
+});
+
+// Swarm fork: a seat's tab opens on its own for whichever agent holds the seat.
+describe("tabs kept closed", () => {
+  const seat = { kind: "swarm_seat" as const, seatId: "seat-dev" };
+  const seatSnapshot = (agentId: string) => ({
+    agentsHydrated: true,
+    terminalsHydrated: true,
+    activeAgentIds: [agentId],
+    autoOpenAgentIds: [agentId],
+    autoOpenTargetByAgentId: new Map([[agentId, seat]]),
+    standaloneTerminalIds: [],
+  });
+  const seatTabCount = (store: ReturnType<typeof createWorkspaceLayoutStore>, key: string) =>
+    collectAllTabs(store.getState().layoutByWorkspace[key].root).filter(
+      (tab) => tab.target.kind === "swarm_seat",
+    ).length;
+
+  it("keeps a closed seat tab closed through a reload and a new occupant, until it is opened", async () => {
+    await AsyncStorage.removeItem("workspace-layout-state");
+    const source = createWorkspaceLayoutStore(workspaceLayoutIds);
+    await source.persist.rehydrate();
+    const workspaceKey = "server-1:seat-closed";
+    source.getState().reconcileTabs(workspaceKey, seatSnapshot("agent-1"));
+    expect(seatTabCount(source, workspaceKey)).toBe(1);
+
+    source.getState().closeTabs(workspaceKey, [{ tabId: "swarm_seat_seat-dev", keepClosed: true }]);
+    source.getState().reconcileTabs(workspaceKey, seatSnapshot("agent-1"));
+    expect(seatTabCount(source, workspaceKey)).toBe(0);
+
+    const restored = createWorkspaceLayoutStore(workspaceLayoutIds);
+    await restored.persist.rehydrate();
+    restored.getState().reconcileTabs(workspaceKey, seatSnapshot("agent-2"));
+    expect(seatTabCount(restored, workspaceKey)).toBe(0);
+
+    restored.getState().openTab({ workspaceKey, target: seat, intent: "reveal" });
+    restored.getState().closeTab(workspaceKey, "swarm_seat_seat-dev");
+    restored.getState().reconcileTabs(workspaceKey, seatSnapshot("agent-2"));
+    expect(seatTabCount(restored, workspaceKey)).toBe(1);
+
+    restored.getState().purgeWorkspace(workspaceKey);
+    expect(restored.getState().closedTabIdsByWorkspace[workspaceKey]).toBeUndefined();
   });
 });

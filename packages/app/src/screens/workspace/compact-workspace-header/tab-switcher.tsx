@@ -268,11 +268,12 @@ function MobileWorkspaceTabOption({
   const menuTestIDBase = `workspace-tab-menu-${tab.tabId}`;
   // The agent a tab shows is known once its presentation resolves.
   const buildMenuEntries = useCallback(
-    (agentId: string | null) =>
+    (agentId: string | null, agentLive: boolean | undefined) =>
       buildWorkspaceTabMenuEntries({
         surface: "mobile",
         tab,
         agentId,
+        agentLive,
         index: tabIndex,
         tabCount,
         menuTestIDBase,
@@ -336,7 +337,7 @@ function MobileWorkspaceTabOption({
         onPress={onPress}
         menuTestIDBase={menuTestIDBase}
         fallbackLabel={fallbackLabel}
-        menuEntries={buildMenuEntries(presentation.agentId ?? null)}
+        menuEntries={buildMenuEntries(presentation.agentId ?? null, presentation.agentLive)}
         openWith={openWith}
         fileMenu={fileMenu}
       />

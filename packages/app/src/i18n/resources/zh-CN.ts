@@ -120,6 +120,7 @@ export const zhCN: TranslationResources = {
       openAgentTab: "在智能体标签页中打开{{occupant}}",
       viewingPast: "占用者 {{number}} 已于{{time}}离开席位。发给席位的消息会送到当前占用者。",
       backToCurrent: "回到当前占用者",
+      retiredSeat: "这个席位已退役，消息不会再送达。你在查看它的历史记录。",
       startsSeat: "你的消息会启动 {{name}}。",
       startsHint: "Swarm 通过席位邮箱投递，新智能体会从这条消息开始。",
       placeholder: "给 {{name}} 发消息",

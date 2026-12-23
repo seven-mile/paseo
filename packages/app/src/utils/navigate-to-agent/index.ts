@@ -1,6 +1,7 @@
 import { router, type Href } from "expo-router";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import { useSessionStore } from "@/stores/session-store";
+import { seatIdOfAgent } from "@/swarm/seat-labels";
 import { resolveNavigateToAgent, type NavigateToAgentInput } from "./resolve";
 
 export type { NavigateToAgentInput } from "./resolve";
@@ -12,6 +13,7 @@ export function navigateToAgent(input: NavigateToAgentInput): string {
       const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
       return {
         agentWorkspaceId: agent?.workspaceId,
+        seatId: agent ? seatIdOfAgent(agent) : null,
       };
     },
     navigateToHostAgent: (route) => {

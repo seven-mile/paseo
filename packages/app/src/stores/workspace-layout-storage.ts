@@ -117,8 +117,6 @@ const WorkspaceLayoutStorageSchema: z.ZodType<WorkspaceLayout> = z.strictObject(
 });
 export const WorkspaceLayoutPersistedStateSchema = z.strictObject({
   pinnedAgentIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
-  // Swarm fork: agents a closed seat tab hid, so the seat tab stays closed after a reload.
-  hiddenAgentIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
   layoutByWorkspace: z.record(z.string(), WorkspaceLayoutStorageSchema),
   splitSizesByWorkspace: z.record(z.string(), z.record(z.string(), z.array(z.number()))).optional(),
   explorerSidebarWidthByWorkspace: z.record(z.string(), z.number()).optional(),
@@ -132,6 +130,11 @@ export const WorkspaceLayoutPersistedStateSchema = z.strictObject({
   explorerSidebarPaneIdByWorkspace: z.record(z.string(), z.string().nullable()).optional(),
   sidePaneIdByWorkspace: z.record(z.string(), z.string().nullable()).optional(),
   pullRequestTabAutoOpenedByWorkspace: z.record(z.string(), z.literal(true)).optional(),
+  // Swarm fork: tabs that open on their own (a Swarm seat's) and that the person closed.
+  closedTabIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
+  // COMPAT(seatTabHiddenAgents): Swarm fork builds from v0.6 persisted the agents a closed seat
+  // tab hid. Accepted and ignored so upgrading keeps the layout. Remove after 2027-06-23.
+  hiddenAgentIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
   // COMPAT(pullRequestAutoAdd): PR detection stopped opening a tab in v0.5; accepted
   // and ignored so upgrading does not discard the layout. Remove after 2027-08-20.
   acknowledgedPullRequestByWorkspace: z.record(z.string(), z.string()).optional(),

@@ -428,7 +428,20 @@ Closing a tab on a **root agent** still archives — the tab is the agent's home
 
 A root agent whose lifecycle something else manages declares `paseo.tab-close=layout-only` (`TAB_CLOSE_LABEL` in `packages/protocol/src/agent-labels.ts`). Closing its tab is then layout-only, as for a subagent: the agent and its runtime keep going, and Stop and Archive stay explicit actions. The app reads only the label, so it never needs the manager running to decide. Swarm sets it on every agent it starts for a seat and leaves it on past occupants.
 
-Swarm also labels each of those agents `paseo-swarm.seat-id`, and the app auto-opens the seat's tab for such an agent instead of an agent tab: the person talks to the seat, which outlives its occupants. One seat tab covers every agent that takes the seat. Closing the seat tab hides the seat's agents that have no tab of their own, so it stays closed until a new agent takes the seat. The hidden set persists with the workspace layout, so a reload keeps the tab closed; ids drop out once their agent is archived or leaves the workspace. A seat tab offers its current agent's tab actions (Reload agent, Copy agent id, Copy resume command) through `PanelDescriptor.agentId`. An agent tab opened from the seat header stays an ordinary agent tab.
+Swarm also labels each of those agents `paseo-swarm.seat-id`. The person talks to the seat, which outlives its occupants, so the seat is the unit of conversation and the agent is the transcript behind it:
+
+| Belongs to the seat                                                  | Belongs to the occupant agent       |
+| -------------------------------------------------------------------- | ----------------------------------- |
+| The tab and its place in the layout (`swarm_seat_<id>`)              | The transcript, session and runtime |
+| An explicit close (`closedTabIdsByWorkspace`)                        | Resume command and agent id         |
+| The unsent draft (`seatDraftKey`, through `AgentChatRoute.draftKey`) | Reload, for the live occupant only  |
+
+- **Opening.** A seat-labeled agent auto-opens its seat's tab instead of an agent tab (`autoOpenTargetByAgentId`). Search, notifications, links and deep links go through `navigateToAgent`, which opens the seat; only the seat header's open-agent button passes `asAgent` for the agent's own tab.
+- **Closing.** Closing a seat tab records its tab id in `closedTabIdsByWorkspace`, which persists. Auto-open skips it through reloads, replacements, retirement and restoration, until something opens the seat again. The close is keyed by seat, not agent id, so it holds when a new agent takes the seat and for a seat whose agent the client never sees.
+- **Retirement.** A seat missing from the roster no longer auto-opens (`packages/app/src/swarm/seat-tabs.ts`). Once the seat's own read confirms it is retired or gone, its tabs that are not on screen close, once per retirement; the one on screen stays as read-only history with its draft kept. Retiring does not archive the occupant, so the history stays readable. A restored seat auto-opens again unless it was closed.
+- **History.** Reading an earlier occupant, or a retired seat, swaps the composer for a bar and sets `PanelDescriptor.agentLive` to false. The tab's agent actions name the occupant on screen; Reload is left out for one that no send reaches.
+
+The layout store knows none of this: it gets `keepClosed` on a close and a set of tab ids on reconcile. Everything Swarm-specific stays in `packages/app/src/swarm/`.
 
 Closing a tab on a **subagent** (any agent with `parentAgentId`) is **layout-only**. The app clears the current client's open-tab label before removing the tab. Another client's open tab remains protected. The agent stays unarchived and stays in its parent's track, so a later parent archive cascades to it when no client still has it open. The user can re-open the tab from the track at any time. Single and bulk tab close apply the same policy.
 

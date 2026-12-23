@@ -150,8 +150,11 @@ export interface WorkspaceCommandCenterSource {
     canShowSetup: boolean;
   };
   activeTabKind: WorkspaceTabTarget["kind"] | null;
-  /** Swarm fork: the active tab shows an agent's conversation without being its tab (a seat). */
-  activeTabShowsAgent?: boolean;
+  /**
+   * Swarm fork: the active tab shows an agent's conversation without being its tab (a seat).
+   * "history" when that agent no longer takes sends, so the tab offers no reload.
+   */
+  activeTabShowsAgent?: "live" | "history" | null;
   activeTabIndex: number;
   activeTabCount: number;
   /** Null on a non-git workspace, or before gitRuntime resolves. Omits Copy branch name. */
@@ -339,7 +342,7 @@ function buildActiveTabContributions(
       }),
     );
   }
-  if (source.activeTabKind === "agent" || source.activeTabShowsAgent) {
+  if (source.activeTabKind === "agent" || source.activeTabShowsAgent === "live") {
     contributions.push(
       buildQueryAction(source, {
         id: "tab:reload-current",
@@ -349,6 +352,10 @@ function buildActiveTabContributions(
         icon: source.icons.reload,
         actionId: "paseo/workspace.tab.reload-current",
       }),
+    );
+  }
+  if (source.activeTabKind === "agent" || source.activeTabShowsAgent) {
+    contributions.push(
       buildQueryAction(source, {
         id: "tab:copy-resume-command",
         rank: 36,

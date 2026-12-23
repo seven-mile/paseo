@@ -1280,10 +1280,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   // With a composer the parent is a pill above it; without one, the box takes the composer's place.
   const parentPillAgentId = showsComposer ? parentAgentId : null;
   const rawAgentInputDraft = useAgentInputDraft({
-    draftKey: buildDraftStoreKey({
-      serverId,
-      agentId,
-    }),
+    draftKey: useChatDraftKey(serverId, agentId),
   });
   // Stabilize the agentInputDraft object identity so that memo(AgentComposerSection) can bail out
   // when only toast state changes (which does not affect any draft field).
@@ -1989,6 +1986,12 @@ function AgentComposer({
       />
     </View>
   );
+}
+
+// A routed chat can keep its draft with its owner instead of the agent.
+function useChatDraftKey(serverId: string, agentId: string): string {
+  const route = useAgentChatRoute();
+  return route?.draftKey ?? buildDraftStoreKey({ serverId, agentId });
 }
 
 /** A workspace tab's composer: `/exit` and `/clear` close or retarget the tab. */

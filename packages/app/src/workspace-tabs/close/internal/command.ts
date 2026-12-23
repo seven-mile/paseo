@@ -33,7 +33,6 @@ import {
   type CloseWorkspaceTabTarget,
 } from "@/stores/workspace-layout-store";
 import { resolveCloseAgentTabPolicy } from "@/subagents/policies";
-import { agentsShownOnlyBySeatTab } from "@/swarm/seat-labels";
 import type { ConfirmDialogInput } from "@/utils/confirm-dialog";
 import { toErrorMessage } from "@/utils/error-messages";
 import { parseWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
@@ -200,34 +199,6 @@ function isDraftModified(serverId: string, target: WorkspaceTabTarget | undefine
 }
 
 /** Removes tabs atomically from layout and releases client-side draft/browser resources. */
-// Swarm fork: a seat tab shows its seat's agents; closing it hides those no other tab shows.
-function hideSeatTabAgents(
-  workspaceKey: string,
-  serverId: string,
-  targets: ReadonlyArray<{ target: WorkspaceTabTarget }>,
-): void {
-  const seatIds = targets.flatMap(({ target }) =>
-    target.kind === "swarm_seat" ? [target.seatId] : [],
-  );
-  if (seatIds.length === 0) return;
-  const openAgentIds = new Set(
-    getLayoutTabs(workspaceKey).flatMap((tab) =>
-      tab.target.kind === "agent" ? [tab.target.agentId] : [],
-    ),
-  );
-  const agents = useSessionStore.getState().sessions[serverId]?.agents;
-  const layout = useWorkspaceLayoutStore.getState();
-  for (const seatId of seatIds) {
-    for (const agentId of agentsShownOnlyBySeatTab({
-      agents: agents?.values() ?? [],
-      seatId,
-      openAgentIds,
-    })) {
-      layout.hideAgent(workspaceKey, agentId);
-    }
-  }
-}
-
 function removeTabsBatch(
   workspaceKey: string,
   serverId: string,
@@ -261,13 +232,15 @@ function removeTabsBatch(
       tabId,
       unpinAgent: target.kind === "agent",
       hideAgent: false,
+      // Swarm fork: a seat's tab opens on its own for each agent the seat holds; closing it is a
+      // choice about the seat, so it stays closed until the person opens the seat again.
+      keepClosed: target.kind === "swarm_seat",
     });
   }
 
   if (layoutTargets.length > 0) {
     useWorkspaceLayoutStore.getState().closeTabs(workspaceKey, layoutTargets);
   }
-  hideSeatTabAgents(workspaceKey, serverId, targets);
 
   if (draftsToClear.length > 0) {
     const drafts = useDraftStore.getState();

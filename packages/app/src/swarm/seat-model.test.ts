@@ -4,6 +4,7 @@ import {
   latestHandover,
   seatConversationAgentId,
   seatOccupants,
+  shownSeatOccupant,
   undeliveredMail,
   type SeatMail,
 } from "./seat-model";
@@ -74,6 +75,23 @@ describe("seat occupants", () => {
       pastOccupants: [past(1, "agent-1", "2026-10-02T00:00:00.000Z")],
     };
     expect(seatOccupants(seat).map((occupant) => occupant.number)).toEqual([1]);
+  });
+
+  it("shows a chosen earlier occupant as history, and falls back when it is no longer one", () => {
+    const seat: SwarmSeat = {
+      ...baseSeat,
+      paseoAgentId: "agent-2",
+      occupant: { number: 2 },
+      pastOccupants: [past(1, "agent-1", "2026-10-02T00:00:00.000Z")],
+    };
+    expect(shownSeatOccupant(seat, null)).toMatchObject({ agentId: "agent-2", live: true });
+    expect(shownSeatOccupant(seat, "agent-1")).toMatchObject({ agentId: "agent-1", live: false });
+    expect(shownSeatOccupant(seat, "agent-gone")).toMatchObject({ agentId: "agent-2", past: null });
+    // A retired seat's own occupant is history too: sends no longer reach it.
+    expect(shownSeatOccupant({ ...seat, retired: true }, null)).toMatchObject({
+      agentId: "agent-2",
+      live: false,
+    });
   });
 
   it("has no conversation for a seat with no agent", () => {

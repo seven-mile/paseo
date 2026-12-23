@@ -276,6 +276,8 @@ export interface WorkspaceTabReconcileState {
   reservedTabIds?: ReadonlySet<string>;
   pinnedAgentIds?: ReadonlySet<string> | null;
   hiddenAgentIds?: ReadonlySet<string> | null;
+  // Swarm fork: tabs the person closed that would otherwise open on their own, by tab id.
+  closedTabIds?: ReadonlySet<string> | null;
   explorerSidebarPaneId: string | null;
 }
 
@@ -2578,6 +2580,7 @@ function addMissingEntityTabs(input: {
   hasActivePendingDraftCreate: boolean;
   explorerSidebarPaneId: string | null;
   reservedTabIds: ReadonlySet<string> | undefined;
+  closedTabIds: ReadonlySet<string> | null | undefined;
 }): WorkspaceLayout {
   const {
     autoOpenAgentIds,
@@ -2609,7 +2612,8 @@ function addMissingEntityTabs(input: {
     // An agent with an open tab of its own keeps it; one shown in another tab gets that tab once.
     const target = autoOpenTargetByAgentId?.get(agentId);
     if (target) {
-      if (!openTargets.some((open) => workspaceTabTargetsEqual(open, target))) {
+      const keptClosed = input.closedTabIds?.has(buildDeterministicWorkspaceTabId(target)) ?? false;
+      if (!keptClosed && !openTargets.some((open) => workspaceTabTargetsEqual(open, target))) {
         nextLayout = openEntityTabWithoutFocusing({
           layout: nextLayout,
           target,
@@ -2741,6 +2745,7 @@ export function reconcileWorkspaceTabs(
     hasActivePendingDraftCreate: snapshot.hasActivePendingDraftCreate ?? false,
     explorerSidebarPaneId: state.explorerSidebarPaneId,
     reservedTabIds: state.reservedTabIds,
+    closedTabIds: state.closedTabIds,
   });
 
   if (reconciledFocusedTabId) {
@@ -2755,23 +2760,5 @@ export function reconcileWorkspaceTabs(
     ...state,
     layout: nextLayout,
     pinnedAgentIds,
-    hiddenAgentIds: pruneHiddenAgentIds({
-      hiddenAgentIds,
-      activeAgentIds,
-      agentsHydrated: snapshot.agentsHydrated,
-    }),
   };
-}
-
-// Hidden ids persist, so an agent that left the workspace or was archived drops out once agents
-// are hydrated instead of piling up.
-function pruneHiddenAgentIds(input: {
-  hiddenAgentIds: Set<string>;
-  activeAgentIds: Set<string>;
-  agentsHydrated: boolean;
-}): Set<string> {
-  if (!input.agentsHydrated) {
-    return input.hiddenAgentIds;
-  }
-  return new Set([...input.hiddenAgentIds].filter((agentId) => input.activeAgentIds.has(agentId)));
 }
