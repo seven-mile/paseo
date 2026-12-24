@@ -121,6 +121,7 @@ export const ru: TranslationResources = {
       viewingPast:
         "Агент {{number}} покинул место {{time}}. Сообщения месту получает его текущий агент.",
       backToCurrent: "К текущему агенту",
+      backToLatest: "К последнему агенту",
       retiredSeat:
         "Это место выведено из работы, сообщения до него не доходят. Вы читаете его историю.",
       startsSeat: "Ваше сообщение запустит {{name}}.",

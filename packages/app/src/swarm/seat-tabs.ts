@@ -90,7 +90,7 @@ function useSeatTabsForAwaitedAgents(input: {
   const awaiting = useSeatViewed((state) => state.awaiting);
   // A narrow projection: the workspace screen must not re-render on every agent update.
   const awaitedSeats = useSessionStore((state) =>
-    describeAwaitedAgents(state.sessions[serverId]?.agents, serverId, awaiting),
+    describeAwaitedAgents(state.sessions[serverId], serverId, awaiting),
   );
   const agentTabIds = useWorkspaceLayoutStore((state) => {
     const layout = state.layoutByWorkspace[workspaceKey];
@@ -118,8 +118,10 @@ function useSeatTabsForAwaitedAgents(input: {
 
 // The awaited agents this client now knows, one per line as agent, seat and workspace; empty
 // while there are none, so the selector's result stays equal.
-function describeAwaitedAgents(
-  agents: ReadonlyMap<string, Agent> | undefined,
+export function describeAwaitedAgents(
+  session:
+    | { agents: ReadonlyMap<string, Agent>; agentDetails: ReadonlyMap<string, Agent> }
+    | undefined,
   serverId: string,
   awaiting: Record<string, true>,
 ): string {
@@ -128,7 +130,8 @@ function describeAwaitedAgents(
   for (const key of Object.keys(awaiting)) {
     if (!key.startsWith(prefix)) continue;
     const agentId = key.slice(prefix.length);
-    const agent = agents?.get(agentId);
+    // An archived occupant's record can arrive only as a detail.
+    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
     if (agent)
       lines.push([agentId, seatIdOfAgent(agent) ?? "", agent.workspaceId ?? ""].join("\t"));
   }

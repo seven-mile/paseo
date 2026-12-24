@@ -576,11 +576,16 @@ describe("Swarm Task references", () => {
     ])
       expect(resolveSwarmTaskReference(uri, value, ["manager-workspace"])).toBeNull();
   });
-  it("keeps a seat with no agent yet in scope, with no agent to open", () => {
+  it("keeps a seat with no agent yet in scope, and links to it open the seat", () => {
     const value = board();
     value.agents[1] = { ...value.agents[1], paseoAgentId: null };
     expect(swarmTaskBoardSchema.parse(value).agents[1].paseoAgentId).toBeNull();
-    expect(resolveSwarmTaskReference("paseo-swarm://agent/planner.manager", value, [])).toBeNull();
+    expect(resolveSwarmTaskReference("paseo-swarm://agent/planner.manager", value, [])).toEqual({
+      kind: "seat",
+      seatId: value.agents[1].id,
+      qualifiedName: "planner.manager",
+      workspaceId: value.agents[1].workspaceId,
+    });
     expect(
       scopedSwarmTasks(value, {
         projectWorkspaceIds: ["planner-workspace", "manager-workspace"],

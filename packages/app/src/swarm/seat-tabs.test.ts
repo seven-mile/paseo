@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceAgentVisibility } from "@/workspace-tabs/agent-visibility";
-import { forgetRestoredSeats, retiredSeatTabsToClear, withoutRetiredSeats } from "./seat-tabs";
+import {
+  describeAwaitedAgents,
+  forgetRestoredSeats,
+  retiredSeatTabsToClear,
+  withoutRetiredSeats,
+} from "./seat-tabs";
 
 const visibility: WorkspaceAgentVisibility = {
   activeAgentIds: new Set(["dev-1", "lead-1", "plain"]),
@@ -45,5 +50,26 @@ describe("retirement memory", () => {
     const handled = new Set(["ws-1:seat-dev", "ws-1:seat-qa", "ws-2:seat-dev"]);
     forgetRestoredSeats(handled, "ws-1", new Set(["seat-dev"]));
     expect([...handled]).toEqual(["ws-1:seat-qa", "ws-2:seat-dev"]);
+  });
+});
+
+describe("awaited agents", () => {
+  it("finds an awaited agent whether it arrives active or as an archived detail", () => {
+    const labeled = (id: string) =>
+      ({ id, workspaceId: "ws-1", labels: { "paseo-swarm.seat-id": "seat-dev" } }) as never;
+    const awaiting = {
+      "server-1:active": true,
+      "server-1:archived": true,
+      "server-2:x": true,
+    } as const;
+    const session = {
+      agents: new Map([["active", labeled("active")]]),
+      agentDetails: new Map([["archived", labeled("archived")]]),
+    };
+    expect(describeAwaitedAgents(session, "server-1", awaiting).split("\n")).toEqual([
+      "active\tseat-dev\tws-1",
+      "archived\tseat-dev\tws-1",
+    ]);
+    expect(describeAwaitedAgents(session, "server-1", {})).toBe("");
   });
 });

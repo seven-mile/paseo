@@ -256,6 +256,15 @@ test.describe("Swarm seat native parity", () => {
         });
         await expect(seatTab(page, builder.id)).toHaveCount(1);
         await capture(page, "seat-retired");
+        // An earlier transcript of a retired seat explains the retirement too.
+        await page.goto(buildHostAgentDetailRoute(getServerId(), firstBuilder ?? ""));
+        const past = page.getByTestId("swarm-seat-past").filter({ visible: true });
+        await expect(past).toContainText("This seat is retired", { timeout: 30_000 });
+        await expect(past.getByTestId("swarm-seat-current")).toContainText("latest");
+        await past.getByTestId("swarm-seat-current").click();
+        await expect(
+          page.getByTestId("swarm-seat-retired").filter({ visible: true }),
+        ).toBeVisible();
         await seatTab(page, builder.id).first().click({ button: "right" });
         await expect(
           page.getByTestId(`workspace-tab-context-swarm_seat_${builder.id}-copy-agent-id`),

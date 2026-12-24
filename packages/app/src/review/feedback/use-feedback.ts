@@ -24,6 +24,8 @@ import {
 import { useToast } from "@/contexts/toast-context";
 import { FeedbackSentMessage } from "./surface";
 import { useInstalledPlugin } from "@/plugins/registry";
+import type { InstalledPlugin } from "@/plugins/types";
+import { seatReadAsRetired } from "@/swarm/roster";
 import { sendSeatMailById } from "@/swarm/seat-mail";
 
 const feedbackScope = createReviewFeedbackScope();
@@ -70,7 +72,7 @@ export function useReviewFeedback(input: {
         comments: getReviewDraftComments(reviewDraftKey) ?? [],
         attachment: live.current.attachment,
         connected: live.current.connected,
-        recipients: readRecipients(workspaceKey, live.current.swarm !== null),
+        recipients: readRecipients(workspaceKey, live.current.swarm),
       }),
       send: async (recipient, attachment) => {
         const { client: targetClient, sendBehavior, swarm: swarmPlugin } = live.current;
@@ -118,15 +120,20 @@ export function useReviewFeedback(input: {
   };
 }
 
-// The open agent tabs, and the open Swarm seat tabs while the host has Swarm.
-function readRecipients(workspaceKey: string, includeSeats: boolean): FeedbackRecipient[] {
+// The open agent tabs, and the open Swarm seat tabs while the host has Swarm. A retired seat takes
+// no mail, so it is never a recipient, not even the only one.
+function readRecipients(workspaceKey: string, swarm: InstalledPlugin | null): FeedbackRecipient[] {
   const tabs = useWorkspaceLayoutStore.getState().getWorkspaceTabs(workspaceKey);
   const descriptors = deriveWorkspaceTabModel({ tabs }).tabs;
   const recipients: FeedbackRecipient[] = [];
   for (const { descriptor } of descriptors) {
     if (descriptor.target.kind === "agent") {
       recipients.push({ id: descriptor.target.agentId, tab: descriptor });
-    } else if (descriptor.target.kind === "swarm_seat" && includeSeats) {
+    } else if (
+      descriptor.target.kind === "swarm_seat" &&
+      swarm &&
+      !seatReadAsRetired(swarm, descriptor.target.seatId)
+    ) {
       recipients.push({ id: `swarm-seat:${descriptor.target.seatId}`, tab: descriptor });
     }
   }

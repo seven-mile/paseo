@@ -7,7 +7,13 @@ import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { deliveredArtifactSchema } from "./artifact-model";
 import { seatConversationAgentId, shownSeatOccupant, type ShownSeatOccupant } from "./seat-model";
 import { seatSeenKey, useSeatViewed } from "./seat-seen-store";
-import { SWARM_POLL_MS, parseSwarmRead, selectSwarmValue, swarmConditionalQuery } from "./sync";
+import {
+  SWARM_POLL_MS,
+  parseSwarmRead,
+  selectSwarmValue,
+  swarmConditionalQuery,
+  type SwarmRevisioned,
+} from "./sync";
 
 const configSchema = z.object({
   provider: z.string().optional(),
@@ -243,6 +249,15 @@ export function useShownSeatOccupant(
 export function seatTabAgentState(agent: { live: boolean } | null): "live" | "history" | null {
   if (!agent) return null;
   return agent.live ? "live" : "history";
+}
+
+// Whether this client last read the seat as retired; false before it has read the seat. An open
+// seat tab keeps its read fresh.
+export function seatReadAsRetired(plugin: InstalledPlugin, seatId: string): boolean {
+  const held = plugin.queryClient?.getQueryData<SwarmRevisioned<SeatRead>>(
+    swarmSeatKey(plugin.serverId, seatId),
+  );
+  return held?.value.seat?.retired === true;
 }
 
 // The seats on the host that are not retired, or null until the roster loads or without Swarm.

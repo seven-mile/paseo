@@ -122,6 +122,7 @@ export const fr: TranslationResources = {
       viewingPast:
         "L'occupant {{number}} a quitté le poste {{time}}. Les messages au poste vont à son occupant actuel.",
       backToCurrent: "Revenir à l'occupant actuel",
+      backToLatest: "Revenir au dernier occupant",
       retiredSeat:
         "Ce poste est retiré : les messages ne lui parviennent plus. Vous lisez son historique.",
       startsSeat: "Votre message démarre {{name}}.",

@@ -13,6 +13,7 @@ import {
   type RewindMode,
 } from "@/components/rewind";
 import { TaskListRow } from "@/components/task-list-row";
+import { useAgentChatIsReadOnly } from "@/panels/agent-chat-route";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -613,6 +614,8 @@ export const UserMessage = memo(function UserMessage({
     [timestamp],
   );
   const rewindMutation = useRewindAgentMutation({ serverId, agentId, client, messageId });
+  // A chat shown as history, such as a Swarm seat's earlier occupant, offers no Rewind.
+  const chatIsReadOnly = useAgentChatIsReadOnly();
 
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
@@ -691,7 +694,7 @@ export const UserMessage = memo(function UserMessage({
             <Text style={userMessageStylesheet.timestampText} testID="user-message-timestamp">
               {formattedTimestamp}
             </Text>
-            {capabilities && isRewindableMessage(messageId, message) ? (
+            {capabilities && !chatIsReadOnly && isRewindableMessage(messageId, message) ? (
               <RewindMenu
                 capabilities={capabilities}
                 isPending={rewindMutation.isPending}

@@ -121,6 +121,7 @@ export const ar: TranslationResources = {
       viewingPast:
         "غادر الشاغل {{number}} المقعد {{time}}. الرسائل إلى المقعد تذهب إلى شاغله الحالي.",
       backToCurrent: "العودة إلى الشاغل الحالي",
+      backToLatest: "العودة إلى آخر شاغل",
       retiredSeat: "هذا المقعد متقاعد، فلن تصله الرسائل. أنت تقرأ سجله.",
       startsSeat: "رسالتك تبدأ {{name}}.",
       startsHint: "يسلّمها Swarm عبر صندوق بريد المقعد، ويبدأ الوكيل الجديد بها.",

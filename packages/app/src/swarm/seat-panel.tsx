@@ -248,7 +248,7 @@ function SeatConversationContent({
       // Nothing typed here would reach an earlier occupant or a retired seat.
       composerReplacement:
         viewedPast || seat.retired ? (
-          <ReadOnlySeatBar past={viewedPast} onShowCurrent={showCurrent} />
+          <ReadOnlySeatBar past={viewedPast} retired={seat.retired} onShowCurrent={showCurrent} />
         ) : undefined,
       draftKey: seatDraftKey(plugin.serverId, seat.id),
     }),
@@ -696,12 +696,15 @@ function HandoverRow({
 }
 
 // Stands in for the composer while you read an earlier occupant, on the composer's own rail: that
-// occupant no longer holds the seat, so nothing typed here could reach it.
+// occupant no longer holds the seat, so nothing typed here could reach it. On a retired seat the
+// retirement is the explanation for every transcript, and the way back goes to the latest one.
 function PastStintBar({
   occupant,
+  retired,
   onShowCurrent,
 }: {
   occupant: SeatOccupant;
+  retired: boolean;
   onShowCurrent: () => void;
 }) {
   const { t } = useTranslation();
@@ -710,13 +713,15 @@ function PastStintBar({
       <View style={styles.pastRail}>
         <View style={styles.pastBar} testID="swarm-seat-past">
           <Text style={styles.pastText}>
-            {t("swarm.seat.viewingPast", {
-              number: occupant.number,
-              time: occupant.retiredAt ? formatTimeAgo(new Date(occupant.retiredAt)) : "",
-            })}
+            {retired
+              ? t("swarm.seat.retiredSeat")
+              : t("swarm.seat.viewingPast", {
+                  number: occupant.number,
+                  time: occupant.retiredAt ? formatTimeAgo(new Date(occupant.retiredAt)) : "",
+                })}
           </Text>
           <Button variant="secondary" size="sm" onPress={onShowCurrent} testID="swarm-seat-current">
-            {t("swarm.seat.backToCurrent")}
+            {retired ? t("swarm.seat.backToLatest") : t("swarm.seat.backToCurrent")}
           </Button>
         </View>
       </View>
@@ -726,12 +731,14 @@ function PastStintBar({
 
 function ReadOnlySeatBar({
   past,
+  retired,
   onShowCurrent,
 }: {
   past: SeatOccupant | null;
+  retired: boolean;
   onShowCurrent: () => void;
 }) {
-  if (past) return <PastStintBar occupant={past} onShowCurrent={onShowCurrent} />;
+  if (past) return <PastStintBar occupant={past} retired={retired} onShowCurrent={onShowCurrent} />;
   return <RetiredSeatBar />;
 }
 

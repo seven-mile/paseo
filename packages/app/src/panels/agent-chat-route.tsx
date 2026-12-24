@@ -23,3 +23,9 @@ export const AgentChatRouteProvider = AgentChatRouteContext.Provider;
 export function useAgentChatRoute(): AgentChatRoute | null {
   return useContext(AgentChatRouteContext);
 }
+
+// Whether the chat is read-only for the person: its owner replaced the composer, so nothing here
+// may act on the agent, Rewind included.
+export function useAgentChatIsReadOnly(): boolean {
+  return useContext(AgentChatRouteContext)?.composerReplacement != null;
+}

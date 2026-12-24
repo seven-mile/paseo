@@ -120,6 +120,7 @@ export const en = {
       viewingPast:
         "Occupant {{number}} left the seat {{time}}. Messages to the seat go to its current occupant.",
       backToCurrent: "Back to the current occupant",
+      backToLatest: "Back to the latest occupant",
       retiredSeat:
         "This seat is retired, so messages no longer reach it. You're reading its history.",
       startsSeat: "Your message starts {{name}}.",
