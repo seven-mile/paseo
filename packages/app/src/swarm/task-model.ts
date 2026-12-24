@@ -43,6 +43,16 @@ const referenceSchema = z.discriminatedUnion("kind", [
     uri: z.string().optional(),
     label: z.string().optional(),
   }),
+  // A seat whose first message has not started its agent: it opens as the seat, as from the
+  // sidebar. The app makes these from links; hosts send agent references.
+  z.object({
+    kind: z.literal("seat"),
+    seatId: z.string(),
+    qualifiedName: z.string(),
+    workspaceId: z.string().nullable(),
+    uri: z.string().optional(),
+    label: z.string().optional(),
+  }),
   z.object({
     kind: z.literal("workspace"),
     workspaceId: z.string(),
@@ -221,8 +231,15 @@ export function resolveSwarmTaskReference(
   const kind = match[1].toLowerCase();
   if (kind === "agent" && segments.length === 1) {
     const agent = findSwarmTaskAgent(board.agents, segments[0]);
-    // A seat whose first message has not started its agent has nothing to open yet.
-    if (!agent?.paseoAgentId) return null;
+    if (!agent) return null;
+    if (!agent.paseoAgentId) {
+      return {
+        kind: "seat",
+        seatId: agent.id,
+        qualifiedName: agent.qualifiedName ?? agent.name,
+        workspaceId: agent.workspaceId,
+      };
+    }
     return {
       kind: "agent",
       paseoAgentId: agent.paseoAgentId,

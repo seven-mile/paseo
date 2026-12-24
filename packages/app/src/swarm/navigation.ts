@@ -17,7 +17,8 @@ import {
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { buildHostSeatRoute } from "@/utils/host-routes";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
-import type { WorkspaceTab } from "@/workspace-tabs/model";
+import { buildWorkspaceTabPersistenceKey, type WorkspaceTab } from "@/workspace-tabs/model";
+import { seatSeenKey, useSeatViewed } from "./seat-seen-store";
 import type { WorkspaceLayout } from "@/stores/workspace-layout-actions";
 import type { SwarmTaskReference } from "./task-model";
 
@@ -273,6 +274,9 @@ export function openSwarmReference(input: {
         pin: true,
       });
       break;
+    case "seat":
+      openSwarmSeat({ serverId, seatId: reference.seatId, workspaceId: reference.workspaceId });
+      break;
     case "workspace":
       navigateToWorkspace({ serverId, workspaceId: reference.workspaceId });
       break;
@@ -321,6 +325,19 @@ export function openSwarmSeat(input: {
 }): void {
   if (input.isCompact) usePanelStore.getState().showMobileAgent();
   if (input.workspaceId) {
+    // An open seat tab keeps the occupant being read; a closed one opens on the live seat.
+    const workspaceKey = buildWorkspaceTabPersistenceKey({
+      serverId: input.serverId,
+      workspaceId: input.workspaceId,
+    });
+    const tabs = workspaceKey
+      ? useWorkspaceLayoutStore.getState().getWorkspaceTabs(workspaceKey)
+      : [];
+    if (
+      !tabs.some((tab) => tab.target.kind === "swarm_seat" && tab.target.seatId === input.seatId)
+    ) {
+      useSeatViewed.getState().setViewed(seatSeenKey(input.serverId, input.seatId), null);
+    }
     navigateToWorkspace({
       serverId: input.serverId,
       workspaceId: input.workspaceId,

@@ -111,4 +111,20 @@ describe("resolveNavigateToAgent", () => {
     expect(hostNavigations).toEqual([{ route: "/h/server-1/agent/missing-agent" }]);
     expect(tabNavigations).toEqual([]);
   });
+
+  // Swarm fork: the person talks to the seat, so every way to its agent leads to the seat.
+  it("opens a seat's agent as its seat unless the agent itself is asked for", () => {
+    const { deps, tabNavigations } = createFakeNavigators({
+      agentWorkspaceId: WORKSPACE_ID,
+      seatId: "seat-dev",
+    });
+
+    resolveNavigateToAgent({ serverId: SERVER_ID, agentId: AGENT_ID }, deps);
+    resolveNavigateToAgent({ serverId: SERVER_ID, agentId: AGENT_ID, asAgent: true }, deps);
+
+    expect(tabNavigations.map((navigation) => navigation.target)).toEqual([
+      { kind: "swarm_seat", seatId: "seat-dev" },
+      { kind: "agent", agentId: AGENT_ID },
+    ]);
+  });
 });

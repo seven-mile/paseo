@@ -101,3 +101,34 @@ export function undeliveredMail(messages: readonly SeatMail[]): SeatMail[] {
     .filter((message) => message.status === "queued" || message.status === "failed")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
+
+// Where a seat's composer keeps what the person has not sent yet. It belongs to the seat, so the
+// text and attachments stay through the first agent's arrival and every handover after it.
+export function seatDraftKey(serverId: string, seatId: string): string {
+  return `swarm-seat:${serverId}:${seatId}`;
+}
+
+export interface ShownSeatOccupant {
+  // The earlier occupant the person chose to read, if it still is one.
+  past: SeatOccupant | null;
+  agentId: string | null;
+  // Whether a send would reach the agent shown: not for an earlier occupant or a retired seat.
+  live: boolean;
+}
+
+// The occupant a seat's view shows. A chosen earlier occupant that left the list, or became
+// current again, falls back to the current one.
+export function shownSeatOccupant(
+  seat: SwarmSeat,
+  viewedAgentId: string | null,
+): ShownSeatOccupant {
+  const past =
+    seatOccupants(seat).find(
+      (occupant) => !occupant.current && occupant.paseoAgentId === viewedAgentId,
+    ) ?? null;
+  return {
+    past,
+    agentId: past?.paseoAgentId ?? seatConversationAgentId(seat),
+    live: !past && !seat.retired,
+  };
+}

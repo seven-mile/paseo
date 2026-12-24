@@ -121,6 +121,8 @@ export const ko: TranslationResources = {
       viewingPast:
         "담당자 {{number}}는 {{time}} 자리를 떠났습니다. 자리로 보낸 메시지는 현재 담당자에게 갑니다.",
       backToCurrent: "현재 담당자로 돌아가기",
+      backToLatest: "최근 담당자로 돌아가기",
+      retiredSeat: "이 좌석은 은퇴하여 더 이상 메시지가 전달되지 않습니다. 기록을 보고 있습니다.",
       startsSeat: "메시지를 보내면 {{name}}이(가) 시작됩니다.",
       startsHint: "Swarm이 자리의 메일함으로 전달하고, 새 에이전트는 그 메시지로 시작합니다.",
       placeholder: "{{name}}에게 메시지",

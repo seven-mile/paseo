@@ -11,6 +11,9 @@ export interface AgentChatRoute {
   aboveInput?: ReactNode;
   // Shown instead of the composer, for a chat that sends do not reach.
   composerReplacement?: ReactNode;
+  // Where the composer keeps its unsent text and attachments, when the owner outlives the agent:
+  // a draft typed to a Swarm seat stays through its handovers. Left out, the agent's own draft.
+  draftKey?: string;
 }
 
 const AgentChatRouteContext = createContext<AgentChatRoute | null>(null);
@@ -19,4 +22,10 @@ export const AgentChatRouteProvider = AgentChatRouteContext.Provider;
 
 export function useAgentChatRoute(): AgentChatRoute | null {
   return useContext(AgentChatRouteContext);
+}
+
+// Whether the chat is read-only for the person: its owner replaced the composer, so nothing here
+// may act on the agent, Rewind included.
+export function useAgentChatIsReadOnly(): boolean {
+  return useContext(AgentChatRouteContext)?.composerReplacement != null;
 }

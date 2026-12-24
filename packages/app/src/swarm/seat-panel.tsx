@@ -44,7 +44,13 @@ import { navigateToAgent } from "@/utils/navigate-to-agent";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { SwarmCcLine } from "./cc-line";
 import { openSwarmTasks } from "./navigation";
-import { useSwarmRoster, useSwarmSeat, type SeatDelivery, type SwarmSeat } from "./roster";
+import {
+  useShownSeatOccupant,
+  useSwarmRoster,
+  useSwarmSeat,
+  type SeatDelivery,
+  type SwarmSeat,
+} from "./roster";
 import { useSeatAgentTimeline } from "./seat-agent-timeline";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { DeliveredArtifacts } from "./artifact-views";
@@ -57,10 +63,11 @@ import {
   useUndeliveredSeatMail,
 } from "./seat-mail";
 import { defaultSwarmCc } from "./task-model";
-import { seatSeenKey, useSeatSeen } from "./seat-seen-store";
+import { seatSeenKey, useSeatSeen, useSeatViewed } from "./seat-seen-store";
 import {
   latestHandover,
   seatConversationAgentId,
+  seatDraftKey,
   seatOccupants,
   type SeatHandover,
   type SeatMail,
@@ -165,13 +172,16 @@ function SeatConversationContent({
   const active = useRetainedPanelActive();
   const surface = useSeatSurface();
   const occupants = useMemo(() => seatOccupants(seat), [seat]);
-  const currentAgentId = seatConversationAgentId(seat);
-  const [viewedAgentId, setViewedAgentId] = useState<string | null>(null);
-  // An occupant you were reading that is gone from the list, or became current, falls back.
-  const viewedPast = occupants.find(
-    (occupant) => !occupant.current && occupant.paseoAgentId === viewedAgentId,
+  const seatKey = seatSeenKey(plugin.serverId, seat.id);
+  // The tab's agent actions follow the occupant shown, so the choice lives outside this view.
+  const setViewed = useSeatViewed((state) => state.setViewed);
+  const setViewedAgentId = useCallback(
+    (agentId: string | null) => setViewed(seatKey, agentId),
+    [seatKey, setViewed],
   );
-  const shownAgentId = viewedPast?.paseoAgentId ?? currentAgentId;
+  const shown = useShownSeatOccupant(plugin.serverId, seat);
+  const viewedPast = shown?.past ?? null;
+  const shownAgentId = shown?.agentId ?? null;
   const shownOccupant = occupants.find((occupant) => occupant.paseoAgentId === shownAgentId);
   const shownTarget = useMemo(
     () => (shownAgentId ? { kind: "agent" as const, agentId: shownAgentId } : null),
@@ -197,8 +207,7 @@ function SeatConversationContent({
     },
     [attachmentsSupported, plugin, t],
   );
-  const showCurrent = useCallback(() => setViewedAgentId(null), []);
-  const seatKey = seatSeenKey(plugin.serverId, seat.id);
+  const showCurrent = useCallback(() => setViewedAgentId(null), [setViewedAgentId]);
   const seeResult = useSeatSeen((state) => state.seeResult);
   const seenResult = useSeatSeen((state) => state.results[seatKey] ?? null);
   const [resultsOpen, setResultsOpen] = useState(false);
@@ -236,11 +245,14 @@ function SeatConversationContent({
       submit,
       placeholder: t("swarm.seat.placeholder", { name }),
       aboveInput,
-      composerReplacement: viewedPast ? (
-        <PastStintBar occupant={viewedPast} onShowCurrent={showCurrent} />
-      ) : undefined,
+      // Nothing typed here would reach an earlier occupant or a retired seat.
+      composerReplacement:
+        viewedPast || seat.retired ? (
+          <ReadOnlySeatBar past={viewedPast} retired={seat.retired} onShowCurrent={showCurrent} />
+        ) : undefined,
+      draftKey: seatDraftKey(plugin.serverId, seat.id),
     }),
-    [aboveInput, name, showCurrent, submit, t, viewedPast],
+    [aboveInput, name, plugin.serverId, seat.id, seat.retired, showCurrent, submit, t, viewedPast],
   );
 
   return (
@@ -504,6 +516,7 @@ function SeatHeader({
       agentId: shown.paseoAgentId,
       workspaceId: seat.workspaceId,
       pin: true,
+      asAgent: true,
     });
   }, [seat.workspaceId, serverId, shown]);
   return (
@@ -683,12 +696,15 @@ function HandoverRow({
 }
 
 // Stands in for the composer while you read an earlier occupant, on the composer's own rail: that
-// occupant no longer holds the seat, so nothing typed here could reach it.
+// occupant no longer holds the seat, so nothing typed here could reach it. On a retired seat the
+// retirement is the explanation for every transcript, and the way back goes to the latest one.
 function PastStintBar({
   occupant,
+  retired,
   onShowCurrent,
 }: {
   occupant: SeatOccupant;
+  retired: boolean;
   onShowCurrent: () => void;
 }) {
   const { t } = useTranslation();
@@ -697,14 +713,44 @@ function PastStintBar({
       <View style={styles.pastRail}>
         <View style={styles.pastBar} testID="swarm-seat-past">
           <Text style={styles.pastText}>
-            {t("swarm.seat.viewingPast", {
-              number: occupant.number,
-              time: occupant.retiredAt ? formatTimeAgo(new Date(occupant.retiredAt)) : "",
-            })}
+            {retired
+              ? t("swarm.seat.retiredSeat")
+              : t("swarm.seat.viewingPast", {
+                  number: occupant.number,
+                  time: occupant.retiredAt ? formatTimeAgo(new Date(occupant.retiredAt)) : "",
+                })}
           </Text>
           <Button variant="secondary" size="sm" onPress={onShowCurrent} testID="swarm-seat-current">
-            {t("swarm.seat.backToCurrent")}
+            {retired ? t("swarm.seat.backToLatest") : t("swarm.seat.backToCurrent")}
           </Button>
+        </View>
+      </View>
+    </KeyboardTranslateView>
+  );
+}
+
+function ReadOnlySeatBar({
+  past,
+  retired,
+  onShowCurrent,
+}: {
+  past: SeatOccupant | null;
+  retired: boolean;
+  onShowCurrent: () => void;
+}) {
+  if (past) return <PastStintBar occupant={past} retired={retired} onShowCurrent={onShowCurrent} />;
+  return <RetiredSeatBar />;
+}
+
+// Stands in for the composer of a retired seat: nothing typed here could reach it. What the person
+// had typed stays in the seat's draft, for when the seat is restored.
+function RetiredSeatBar() {
+  const { t } = useTranslation();
+  return (
+    <KeyboardTranslateView style={styles.pastContainer}>
+      <View style={styles.pastRail}>
+        <View style={styles.pastBar} testID="swarm-seat-retired">
+          <Text style={styles.pastText}>{t("swarm.seat.retiredSeat")}</Text>
         </View>
       </View>
     </KeyboardTranslateView>
@@ -800,9 +846,11 @@ function EmptySeat({
   aboveInput: ReactNode;
 }) {
   const { t } = useTranslation();
-  const draftKey = `swarm-seat:${serverId}:${seat.id}`;
+  const draftKey = seatDraftKey(serverId, seat.id);
   const draft = useAgentInputDraft({ draftKey });
   const name = seatRecipient(seat);
+  // A retired seat that never had an agent has nothing to show and takes no message.
+  if (seat.retired) return <SeatMessage text={t("swarm.seat.retiredSeat")} />;
   return (
     <View style={styles.empty}>
       <ComposerDock centered>
@@ -860,19 +908,27 @@ function useSeatPanelDescriptor(
   const { t } = useTranslation();
   const plugin = useInstalledPlugin(context.serverId, "paseo-swarm");
   const { seat } = useSwarmSeat(plugin, target.seatId);
-  const agentId = seat ? seatConversationAgentId(seat) : null;
+  // The agent actions name the occupant on screen; a reload only makes sense for a live one.
+  const shown = useShownSeatOccupant(context.serverId, seat);
+  const agentId = shown?.agentId ?? null;
+  // The tab's status is the seat's: its current occupant's, whichever one is on screen.
+  const currentAgentId = seat ? seatConversationAgentId(seat) : null;
   const state = useSessionStore(
     useShallow((store) => {
       const session = store.sessions[context.serverId];
-      const agent = agentId
-        ? (session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId) ?? null)
+      const agent = currentAgentId
+        ? (session?.agents?.get(currentAgentId) ??
+          session?.agentDetails?.get(currentAgentId) ??
+          null)
         : null;
       return {
         status: agent?.status ?? null,
         pendingPermissionCount: agent?.pendingPermissions.length ?? 0,
         requiresAttention: agent?.requiresAttention ?? false,
         attentionReason: agent?.attentionReason ?? null,
-        isTurnActive: agentId ? selectAgentTurnPresentation(session, agentId).isActive : false,
+        isTurnActive: currentAgentId
+          ? selectAgentTurnPresentation(session, currentAgentId).isActive
+          : false,
       };
     }),
   );
@@ -892,6 +948,7 @@ function useSeatPanelDescriptor(
         })
       : null,
     agentId,
+    agentLive: shown?.live ?? false,
   };
 }
 

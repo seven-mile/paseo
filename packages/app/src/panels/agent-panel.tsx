@@ -35,7 +35,7 @@ import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { RetainedChatContent } from "./retained-chat-content";
-import { useAgentChatRoute } from "./agent-chat-route";
+import { useAgentChatIsReadOnly, useAgentChatRoute } from "./agent-chat-route";
 import { Composer } from "@/composer";
 import type { ComposerInputMode } from "@/composer/input-mode";
 import { AgentCommandsProvider } from "@/agent-commands";
@@ -1276,14 +1276,12 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     [focusRestoredComposer, streamViewRef],
   );
   const hasAgentComposer = showsComposer && hasActiveComposer && !draft;
+  const chatIsReadOnly = useAgentChatIsReadOnly();
   const parentAgentId = useParentAgentId(serverId, agentId);
   // With a composer the parent is a pill above it; without one, the box takes the composer's place.
   const parentPillAgentId = showsComposer ? parentAgentId : null;
   const rawAgentInputDraft = useAgentInputDraft({
-    draftKey: buildDraftStoreKey({
-      serverId,
-      agentId,
-    }),
+    draftKey: useChatDraftKey(serverId, agentId),
   });
   // Stabilize the agentInputDraft object identity so that memo(AgentComposerSection) can bail out
   // when only toast state changes (which does not affect any draft field).
@@ -1459,7 +1457,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
       setText={agentInputDraft.replaceText}
       onRewindComplete={handleRewindComplete}
     >
-      {hasAgentComposer ? (
+      {hasAgentComposer && !chatIsReadOnly ? (
         <RewindCommandCenterRegistration
           serverId={serverId}
           agentId={agentId}
@@ -1989,6 +1987,12 @@ function AgentComposer({
       />
     </View>
   );
+}
+
+// A routed chat can keep its draft with its owner instead of the agent.
+function useChatDraftKey(serverId: string, agentId: string): string {
+  const route = useAgentChatRoute();
+  return route?.draftKey ?? buildDraftStoreKey({ serverId, agentId });
 }
 
 /** A workspace tab's composer: `/exit` and `/clear` close or retarget the tab. */

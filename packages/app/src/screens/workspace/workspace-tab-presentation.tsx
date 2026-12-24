@@ -28,6 +28,8 @@ export interface WorkspaceTabPresentation {
   statusBucket: SidebarStateBucket | null;
   /** The agent the tab's agent actions act on: its own, or the one it shows. */
   agentId?: string | null;
+  /** See PanelDescriptor.agentLive. */
+  agentLive?: boolean;
 }
 
 interface WorkspaceTabPresentationResolverProps {
@@ -100,9 +102,11 @@ function WorkspaceTabPresentationResolverInner({
       icon: descriptor.icon,
       statusBucket: descriptor.statusBucket,
       agentId,
+      agentLive: descriptor.agentLive,
     }),
     [
       agentId,
+      descriptor.agentLive,
       descriptor.icon,
       label,
       tooltip,

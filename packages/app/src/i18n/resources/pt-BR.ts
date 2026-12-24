@@ -121,6 +121,9 @@ export const ptBR: TranslationResources = {
       viewingPast:
         "O ocupante {{number}} deixou o posto {{time}}. Mensagens ao posto vão para o ocupante atual.",
       backToCurrent: "Voltar ao ocupante atual",
+      backToLatest: "Voltar ao último ocupante",
+      retiredSeat:
+        "Este assento foi aposentado, então as mensagens não chegam mais a ele. Você está lendo o histórico.",
       startsSeat: "Sua mensagem inicia {{name}}.",
       startsHint:
         "O Swarm a entrega pela caixa de correio do posto, e o novo agente começa com ela.",

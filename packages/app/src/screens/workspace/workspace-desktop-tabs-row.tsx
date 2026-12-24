@@ -1635,6 +1635,7 @@ function ResolvedDesktopTabChip({
       buildWorkspaceDesktopTabActions({
         tab: item.tab,
         agentId: presentation.agentId,
+        agentLive: presentation.agentLive,
         index,
         tabCount,
         onCopyResumeCommand,
@@ -1652,6 +1653,7 @@ function ResolvedDesktopTabChip({
       index,
       item.tab,
       presentation.agentId,
+      presentation.agentLive,
       onCloseOtherTabs,
       onCloseTab,
       onCloseTabsToLeft,

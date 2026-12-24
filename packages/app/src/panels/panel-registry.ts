@@ -25,6 +25,9 @@ export interface PanelDescriptor {
    * occupant. The tab then offers that agent's actions (reload, copy id, copy resume command).
    */
   agentId?: string | null;
+  // False when the agent shown no longer takes sends, such as a seat's earlier occupant: the tab
+  // then offers no reload, which would act on a conversation the person is not driving.
+  agentLive?: boolean;
 }
 
 export interface PanelDescriptorContext {

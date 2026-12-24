@@ -26,11 +26,12 @@ describe("buildWorkspaceTabMenuEntries", () => {
       kind: "swarm_seat",
       target: { kind: "swarm_seat", seatId: "seat-1" },
     };
-    const build = (agentId: string | null) =>
+    const build = (agentId: string | null, agentLive?: boolean) =>
       buildWorkspaceTabMenuEntries({
         surface: "desktop",
         tab: seatTab,
         agentId,
+        agentLive,
         index: 0,
         tabCount: 2,
         menuTestIDBase: "workspace-tab-context-seat",
@@ -61,6 +62,13 @@ describe("buildWorkspaceTabMenuEntries", () => {
 
     // A seat with no agent yet has nothing to reload.
     expect(build(null).some((entry) => entry.key === "reload-agent")).toBe(false);
+
+    // An earlier occupant, or a retired seat's, can be copied but not reloaded.
+    const history = build("occupant-0", false);
+    expect(history.some((entry) => entry.key === "reload-agent")).toBe(false);
+    const copyId = history.find((entry) => entry.kind === "item" && entry.key === "copy-agent-id");
+    if (copyId?.kind === "item") copyId.onSelect();
+    expect(onCopyAgentId).toHaveBeenCalledWith("occupant-0");
   });
 
   it("uses desktop tab ordering labels for desktop menus", () => {

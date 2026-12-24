@@ -58,7 +58,7 @@ import {
   buildWorkspaceFileSearchContribution,
   type WorkspaceCommandCenterLabelChoice,
 } from "./workspace-contributions";
-import { useSeatTabAgentId } from "@/swarm/roster";
+import { seatTabAgentState, useSeatTabAgent } from "@/swarm/roster";
 
 const WORKSPACE_COMMAND_CENTER_ICONS = {
   newAgent: getCommandCenterIcon(SquarePen),
@@ -200,11 +200,12 @@ export function useWorkspaceCommandCenterActions(): void {
   const activeTabIndex = focusedTabs.findIndex((tab) => tab.tabId === focusedPane?.focusedTabId);
   const activeTabKind =
     activeTabIndex >= 0 ? (focusedTabs[activeTabIndex]?.target.kind ?? null) : null;
-  const activeTabShowsAgent =
-    useSeatTabAgentId(
+  const activeTabShowsAgent = seatTabAgentState(
+    useSeatTabAgent(
       serverId,
       focusedTabs.find((tab) => tab.tabId === focusedPane?.focusedTabId),
-    ) !== null;
+    ),
+  );
   // One narrow projection for the workspace management contribution fields. The registry's snapshot
   // dedup is unreachable (registry.ts spreads a fresh object per contribution, then compares by
   // reference), so the array-identity guard in registry.replace() is the only thing stopping a

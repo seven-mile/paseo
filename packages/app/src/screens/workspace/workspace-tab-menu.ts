@@ -78,6 +78,8 @@ interface BuildWorkspaceTabMenuEntriesInput {
   menuTestIDBase: string;
   /** The agent the tab shows; an agent tab's own agent. See WorkspaceTabPresentation.agentId. */
   agentId?: string | null;
+  /** See PanelDescriptor.agentLive. */
+  agentLive?: boolean;
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
@@ -93,6 +95,7 @@ interface BuildWorkspaceTabMenuEntriesInput {
 interface BuildWorkspaceDesktopTabActionsInput {
   tab: WorkspaceTabDescriptor;
   agentId?: string | null;
+  agentLive?: boolean;
   index: number;
   tabCount: number;
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
@@ -301,7 +304,7 @@ export function buildWorkspaceTabMenuEntries(
       void onCloseOtherTabs(tab.tabId);
     },
   });
-  if (agentId) {
+  if (agentId && input.agentLive !== false) {
     entries.push({
       kind: "item",
       key: "reload-agent",
@@ -341,6 +344,7 @@ export function buildWorkspaceDesktopTabActions(
       tabCount: input.tabCount,
       menuTestIDBase: contextMenuTestId,
       agentId: input.agentId,
+      agentLive: input.agentLive,
       onCopyResumeCommand: input.onCopyResumeCommand,
       onCopyAgentId: input.onCopyAgentId,
       onCopyTerminalId: input.onCopyTerminalId,
